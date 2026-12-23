@@ -1,4 +1,4 @@
-// Agent Account Authentication, Cloud Save Sync & Live Multiplayer Lobby Presence
+// Agent Account Authentication, Self-Healing Render Recovery, Cloud Save Sync & Live Lobby Presence
 
 export interface AgentUser {
   username: string
@@ -6,6 +6,16 @@ export interface AgentUser {
   callsign: string
   color: string
   guest?: boolean
+}
+
+export interface PortableBackup {
+  username: string
+  agentId: string
+  callsign: string
+  color: string
+  salt: string
+  hash: string
+  deviceKeyHash: string
 }
 
 const DEFAULT_CLOUD_SERVER = 'https://element-heist.onrender.com'
@@ -18,6 +28,8 @@ const pageOrigin =
 export const auth = {
   user: null as AgentUser | null,
   token: '',
+  deviceKey: '',
+  backup: null as PortableBackup | null,
   server: pageOrigin,
   serverState: (pageOrigin ? 'checking' : 'offline') as
     | 'checking'
@@ -64,6 +76,7 @@ export const lobby = {
 let lobbyWs: WebSocket | null = null
 let reconnectTimer: any = null
 let saveTimer: any = null
+let rehydrating = false
 let onUpdate = () => {}
 let onSquadJoin = (
   _room: string,
@@ -111,7 +124,6 @@ function isLocalOrLanHost(host: string): boolean {
 export function normalizeServer(raw: string): string {
   let s = (raw || '').trim().replace(/\/+$/, '')
   if (!s) return ''
-  // Auto-add protocol if user omitted it (e.g. "192.168.1.5:8787" or "mygame.onrender.com")
   if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) {
     const bareHost = s.split('/')[0].split(':')[0]
     s = (isLocalOrLanHost(bareHost) ? 'http://' : 'https://') + s
@@ -140,7 +152,7 @@ export function serverToWs(httpOrigin: string): string {
 async function fetchWithTimeout(
   url: string,
   options: RequestInit = {},
-  timeoutMs = 5500,
+  timeoutMs = 20000,
 ): Promise<Response> {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
@@ -151,14 +163,56 @@ async function fetchWithTimeout(
   }
 }
 
+// Local encrypted-verifier account vault (stores ONLY salted scrypt verifier + profile, NEVER plaintext password!)
+// Enables automatic self-healing recovery if an ephemeral cloud server (like Render free tier) restarts or sleeps.
+function readVault(): Record<string, PortableBackup> {
+  try {
+    const v = JSON.parse(localStorage.getItem('eh_vault') || '{}')
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveToVault(backup: PortableBackup | null | undefined) {
+  if (!backup || !backup.username || !backup.hash) return
+  try {
+    const v = readVault()
+    v[backup.username.toLowerCase()] = backup
+    localStorage.setItem('eh_vault', JSON.stringify(v))
+  } catch {}
+}
+
+function findInVault(identifier: string): PortableBackup | null {
+  const id = (identifier || '').trim().toLowerCase()
+  if (!id) return null
+  const v = readVault()
+  if (v[id]) return v[id]
+  for (const b of Object.values(v)) {
+    if (b?.callsign && b.callsign.toLowerCase() === id) return b
+  }
+  return null
+}
+
+function readLocalSlotSave(username: string): any {
+  try {
+    const raw = localStorage.getItem('eh_save_' + username.toLowerCase())
+    if (raw) return JSON.parse(raw)
+  } catch {}
+  return null
+}
+
 function persistLocalAuth() {
   try {
     localStorage.eh_auth = JSON.stringify({
       user: auth.user,
       token: auth.token,
+      deviceKey: auth.deviceKey,
+      backup: auth.backup,
       server: auth.server,
     })
   } catch {}
+  if (auth.backup) saveToVault(auth.backup)
 }
 
 export async function checkServerHealth(serverInput?: string): Promise<boolean> {
@@ -182,6 +236,42 @@ export async function checkServerHealth(serverInput?: string): Promise<boolean> 
   auth.serverState = 'offline'
   onUpdate()
   return false
+}
+
+async function tryRehydrateSession(
+  base: string,
+  backup: PortableBackup | null,
+  deviceKey: string,
+): Promise<{ ok: boolean; user?: AgentUser; save?: any }> {
+  if (!base || !backup || !deviceKey || rehydrating) return { ok: false }
+  rehydrating = true
+  try {
+    const localSave = readLocalSlotSave(backup.username)
+    const res = await fetchWithTimeout(
+      base + '/api/rehydrate',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ backup, deviceKey, save: localSave }),
+      },
+      20000,
+    )
+    if (!res.ok) return { ok: false }
+    const data = await res.json()
+    auth.server = base
+    auth.serverState = 'online'
+    auth.user = data.user
+    auth.token = data.token
+    auth.deviceKey = data.deviceKey || deviceKey
+    auth.backup = data.backup || backup
+    auth.error = ''
+    persistLocalAuth()
+    return { ok: true, user: data.user, save: data.save || localSave }
+  } catch {
+    return { ok: false }
+  } finally {
+    rehydrating = false
+  }
 }
 
 export async function restoreSession(): Promise<{
@@ -209,21 +299,32 @@ export async function restoreSession(): Promise<{
         const res = await fetchWithTimeout(
           auth.server + '/api/me',
           { headers: { Authorization: 'Bearer ' + stored.token } },
-          6500,
+          10000,
         )
         if (res.ok) {
           const data = await res.json()
           auth.user = data.user
           auth.token = stored.token
+          auth.deviceKey = stored.deviceKey || ''
+          auth.backup = data.backup || stored.backup || null
           auth.serverState = 'online'
           persistLocalAuth()
           connectLobby()
           return { user: auth.user, cloudSave: data.save || null }
         }
         if (res.status === 401) {
-          // Clear expired/invalid token so user gets a clean sign-in screen
+          // Server may have slept/redeployed on Render free tier! Auto-rehydrate seamlessly via deviceKey!
+          const rec = await tryRehydrateSession(
+            auth.server,
+            stored.backup || findInVault(stored.user.username),
+            stored.deviceKey || '',
+          )
+          if (rec.ok && rec.user) {
+            connectLobby()
+            return { user: rec.user, cloudSave: rec.save || null }
+          }
           auth.serverState = 'online'
-          auth.error = 'Your previous session expired — please sign in again.'
+          auth.error = 'Your session expired — please sign in again.'
           try {
             localStorage.removeItem('eh_auth')
           } catch {}
@@ -268,7 +369,7 @@ export async function registerAgent(
   const base = normalizeServer(serverInput ?? auth.server)
   if (!base) {
     auth.error =
-      'Enter a valid server URL (e.g. https://your-server or http://192.168.x.x:8787), or play Guest.'
+      'Enter a valid server URL (e.g. https://element-heist.onrender.com), or play Guest.'
     onUpdate()
     return { ok: false }
   }
@@ -296,6 +397,8 @@ export async function registerAgent(
     auth.serverState = 'online'
     auth.user = data.user
     auth.token = data.token
+    auth.deviceKey = data.deviceKey || ''
+    auth.backup = data.backup || null
     auth.busy = false
     auth.error = ''
     persistLocalAuth()
@@ -306,10 +409,10 @@ export async function registerAgent(
     auth.serverState = 'offline'
     auth.error =
       e?.name === 'AbortError'
-        ? 'Server timed out. Check your connection or try Guest / Offline.'
+        ? 'Server took too long to wake up. Tap Create Agent again in a few seconds.'
         : 'Cannot reach server at ' +
           base +
-          '. Make sure the server is running or use Guest / Offline.'
+          '. Check your internet or use Guest / Offline.'
     auth.busy = false
     onUpdate()
     return { ok: false }
@@ -335,7 +438,7 @@ export async function loginAgent(
   const base = normalizeServer(serverInput ?? auth.server)
   if (!base) {
     auth.error =
-      'Enter a valid server URL (e.g. https://your-server or http://192.168.x.x:8787), or play Guest.'
+      'Enter a valid server URL (e.g. https://element-heist.onrender.com), or play Guest.'
     onUpdate()
     return { ok: false }
   }
@@ -353,6 +456,49 @@ export async function loginAgent(
       25000,
     )
     const data = await res.json().catch(() => ({}))
+
+    // Self-healing recovery: if Render free server restarted and lost this account,
+    // verify the password against this device's salted scrypt backup & restore seamlessly!
+    if (res.status === 404 && data.code === 'account_not_found') {
+      const localBackup = findInVault(username)
+      if (localBackup) {
+        const localSave = readLocalSlotSave(localBackup.username)
+        const recRes = await fetchWithTimeout(
+          base + '/api/restore-login',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: localBackup.username,
+              password,
+              backup: localBackup,
+              save: localSave,
+            }),
+          },
+          25000,
+        )
+        const recData = await recRes.json().catch(() => ({}))
+        if (recRes.ok) {
+          auth.server = base
+          auth.serverState = 'online'
+          auth.user = recData.user
+          auth.token = recData.token
+          auth.deviceKey = recData.deviceKey || ''
+          auth.backup = recData.backup || localBackup
+          auth.busy = false
+          auth.error = ''
+          persistLocalAuth()
+          connectLobby()
+          onUpdate()
+          return { ok: true, cloudSave: recData.save || localSave }
+        }
+        auth.error = recData.error || 'Incorrect password. Please try again.'
+        auth.busy = false
+        onUpdate()
+        return { ok: false }
+      }
+    }
+
     if (!res.ok) {
       auth.error = data.error || 'Login failed (' + res.status + ').'
       auth.busy = false
@@ -363,6 +509,8 @@ export async function loginAgent(
     auth.serverState = 'online'
     auth.user = data.user
     auth.token = data.token
+    auth.deviceKey = data.deviceKey || ''
+    auth.backup = data.backup || null
     auth.busy = false
     auth.error = ''
     persistLocalAuth()
@@ -373,10 +521,10 @@ export async function loginAgent(
     auth.serverState = 'offline'
     auth.error =
       e?.name === 'AbortError'
-        ? 'Server timed out. Check your connection or try Guest / Offline.'
+        ? 'Server took too long to wake up. Tap Sign In again in a few seconds.'
         : 'Cannot reach server at ' +
           base +
-          '. Make sure the server is running or use Guest / Offline.'
+          '. Check your internet or use Guest / Offline.'
     auth.busy = false
     onUpdate()
     return { ok: false }
@@ -398,6 +546,8 @@ export function loginGuest(callsign: string, color = '#58ffdc') {
     guest: true,
   }
   auth.token = ''
+  auth.deviceKey = ''
+  auth.backup = null
   auth.error = ''
   disconnectLobby()
   persistLocalAuth()
@@ -411,6 +561,8 @@ export async function logoutAgent() {
   disconnectLobby()
   auth.user = null
   auth.token = ''
+  auth.deviceKey = ''
+  auth.backup = null
   auth.error = ''
   auth.busy = false
   try {
@@ -432,16 +584,33 @@ export async function logoutAgent() {
 export function syncCloudSave(saveObj: any) {
   if (!auth.token || !auth.server || auth.user?.guest) return
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
+  saveTimer = setTimeout(async () => {
     if (!auth.token || !auth.server) return
-    fetch(auth.server + '/api/save', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + auth.token,
-      },
-      body: JSON.stringify({ save: saveObj }),
-    }).catch(() => {})
+    try {
+      const res = await fetch(auth.server + '/api/save', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + auth.token,
+        },
+        body: JSON.stringify({ save: saveObj }),
+      })
+      // If Render restarted mid-session, rehydrate transparently and re-upload save!
+      if (res.status === 401 && auth.backup && auth.deviceKey) {
+        const rec = await tryRehydrateSession(auth.server, auth.backup, auth.deviceKey)
+        if (rec.ok) {
+          connectLobby()
+          await fetch(auth.server + '/api/save', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer ' + auth.token,
+            },
+            body: JSON.stringify({ save: saveObj }),
+          }).catch(() => {})
+        }
+      }
+    } catch {}
   }, 500)
 }
 
@@ -495,6 +664,19 @@ export function connectLobby() {
           }
           onUpdate()
         } else if (m.type === 'lobby_error') {
+          // If server restarted while playing, seamlessly rehydrate session and reconnect lobby!
+          if (
+            String(m.error || '').includes('session') &&
+            auth.backup &&
+            auth.deviceKey
+          ) {
+            tryRehydrateSession(auth.server, auth.backup, auth.deviceKey).then(
+              (rec) => {
+                if (rec.ok) connectLobby()
+              },
+            )
+            return
+          }
           lobby.error = m.error || 'Lobby action failed.'
           onUpdate()
         }

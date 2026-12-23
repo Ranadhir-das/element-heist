@@ -1483,12 +1483,13 @@ function panel() {
               className="auth-form"
               onSubmit={async (e) => {
                 e.preventDefault()
+                const f = e.currentTarget.elements as any
+                const uname = (f.username?.value ?? loginForm.username).trim()
+                const pwd = f.password?.value ?? loginForm.password
+                loginForm.username = uname
+                loginForm.password = pwd
                 const targetServer = (loginForm.serverUrl || auth.server).trim()
-                const res = await loginAgent(
-                  loginForm.username,
-                  loginForm.password,
-                  targetServer,
-                )
+                const res = await loginAgent(uname, pwd, targetServer)
                 if (res.ok) {
                   loginForm.password = ''
                   loginForm.serverUrl = auth.server
@@ -1508,7 +1509,7 @@ function panel() {
                   auth.error = ''
                   draw()
                 }}
-                placeholder="Username"
+                placeholder="Username or Callsign"
                 autoComplete="username"
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -1530,7 +1531,10 @@ function panel() {
                 <button
                   type="button"
                   className="pass-toggle"
-                  onClick={() => (loginForm.showPass = !loginForm.showPass)}
+                  onClick={() => {
+                    loginForm.showPass = !loginForm.showPass
+                    draw()
+                  }}
                 >
                   {loginForm.showPass ? 'Hide' : 'Show'}
                 </button>
@@ -1550,19 +1554,25 @@ function panel() {
               className="auth-form"
               onSubmit={async (e) => {
                 e.preventDefault()
-                if (
-                  loginForm.confirm &&
-                  loginForm.password !== loginForm.confirm
-                ) {
+                const f = e.currentTarget.elements as any
+                const uname = (f.username?.value ?? loginForm.username).trim()
+                const cname = (f.callsign?.value ?? loginForm.callsign).trim()
+                const pwd = f.password?.value ?? loginForm.password
+                const conf = f.confirm?.value ?? loginForm.confirm
+                loginForm.username = uname
+                loginForm.callsign = cname
+                loginForm.password = pwd
+                loginForm.confirm = conf
+                if (conf && pwd !== conf) {
                   auth.error = 'Passwords do not match.'
                   draw()
                   return
                 }
                 const targetServer = (loginForm.serverUrl || auth.server).trim()
                 const res = await registerAgent(
-                  loginForm.username,
-                  loginForm.password,
-                  loginForm.callsign || loginForm.username,
+                  uname,
+                  pwd,
+                  cname || uname,
                   agentColor,
                   targetServer,
                 )
@@ -1619,7 +1629,10 @@ function panel() {
                 <button
                   type="button"
                   className="pass-toggle"
-                  onClick={() => (loginForm.showPass = !loginForm.showPass)}
+                  onClick={() => {
+                    loginForm.showPass = !loginForm.showPass
+                    draw()
+                  }}
                 >
                   {loginForm.showPass ? 'Hide' : 'Show'}
                 </button>
@@ -1647,7 +1660,10 @@ function panel() {
                         'swatch' + (agentColor === c ? ' swatch-active' : '')
                       }
                       style={{ background: c }}
-                      onClick={() => (agentColor = c)}
+                      onClick={() => {
+                        agentColor = c
+                        draw()
+                      }}
                       aria-label={'Color ' + c}
                     />
                   ))}
@@ -1689,7 +1705,10 @@ function panel() {
                         'swatch' + (agentColor === c ? ' swatch-active' : '')
                       }
                       style={{ background: c }}
-                      onClick={() => (agentColor = c)}
+                      onClick={() => {
+                        agentColor = c
+                        draw()
+                      }}
                       aria-label={'Color ' + c}
                     />
                   ))}
@@ -1719,8 +1738,9 @@ function panel() {
                       background: lobby.connected ? '#4dff9b' : auth.user.color,
                     }}
                   />
-                  <b>{auth.user.callsign}</b> · {auth.user.agentId} · LVL{' '}
-                  {agentLevel()}
+                  <b>{auth.user.callsign}</b>
+                  {!auth.user.guest ? ' (@' + auth.user.username + ')' : ''} ·{' '}
+                  {auth.user.agentId} · LVL {agentLevel()}
                   {auth.user.guest ? ' · Offline' : lobby.connected ? ' · Online' : ''}
                 </div>
               )}

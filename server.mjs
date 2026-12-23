@@ -3,6 +3,8 @@ import { createServer } from 'node:http'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { gzipSync } from 'node:zlib'
+import { pathToFileURL } from 'node:url'
+import { resolve } from 'node:path'
 
 const PORT = Number(process.env.PORT) || 8787
 const HOST = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
@@ -15,7 +17,7 @@ const JOIN_TIMEOUT_MS = 5000
 const MAX_MSGS_PER_WINDOW = 600
 const MAX_BYTES_PER_WINDOW = 2_500_000
 const MAX_JOIN_FAILS_PER_MIN = 20
-const MAX_AUTH_REQS_PER_MIN = 25
+const MAX_AUTH_REQS_PER_MIN = 60
 const SESSION_TTL_MS = 14 * 24 * 3600 * 1000
 
 const WEAK_PINS = new Set(['123456', '654321', '012345', '543210'])
@@ -28,56 +30,101 @@ const EXTRA_ORIGINS = new Set(
 EXTRA_ORIGINS.add('https://game.invalid')
 
 // ---- Account & Session Persistence (scrypt hashed passwords + random 256-bit Bearer tokens) ----
-const DATA_DIR = new URL('./.data/', import.meta.url)
-const ACCOUNTS_FILE = new URL('./.data/accounts.json', import.meta.url)
-const SESSIONS_FILE = new URL('./.data/sessions.json', import.meta.url)
+// Supports optional permanent free cloud storage via Upstash Redis REST (UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN)
+// plus local .data/ files and zero-config self-healing device backup recovery for ephemeral hosts like Render Free Tier.
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '')
+const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim()
+const HAS_CLOUD_DB = Boolean(UPSTASH_URL && UPSTASH_TOKEN)
 
-const accounts = new Map() // lowerUsername -> { username, agentId, callsign, color, salt, hash, save, updatedAt }
+const DATA_DIR = process.env.DATA_DIR
+  ? pathToFileURL(resolve(process.env.DATA_DIR) + '/')
+  : new URL('./.data/', import.meta.url)
+const ACCOUNTS_FILE = new URL('accounts.json', DATA_DIR)
+const SESSIONS_FILE = new URL('sessions.json', DATA_DIR)
+
+const accounts = new Map() // lowerUsername -> { username, agentId, callsign, color, salt, hash, deviceKeyHash, save, updatedAt }
 const sessions = new Map() // token -> { username, expiresAt }
 
+async function upstashCmd(cmd) {
+  if (!HAS_CLOUD_DB) return null
+  try {
+    const res = await fetch(UPSTASH_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + UPSTASH_TOKEN,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(cmd),
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    return data?.result ?? null
+  } catch {
+    return null
+  }
+}
+
 async function loadAuthStore() {
-  try {
-    const raw = JSON.parse(await readFile(ACCOUNTS_FILE, 'utf8'))
-    if (Array.isArray(raw)) {
-      for (const a of raw) {
-        if (a && typeof a.username === 'string' && typeof a.hash === 'string') {
-          accounts.set(a.username.toLowerCase(), a)
-        }
+  let accList = null
+  let sessList = null
+  if (HAS_CLOUD_DB) {
+    try {
+      const rA = await upstashCmd(['GET', 'eh:accounts'])
+      if (typeof rA === 'string') accList = JSON.parse(rA)
+      const rS = await upstashCmd(['GET', 'eh:sessions'])
+      if (typeof rS === 'string') sessList = JSON.parse(rS)
+    } catch {}
+  }
+  if (!Array.isArray(accList)) {
+    try {
+      accList = JSON.parse(await readFile(ACCOUNTS_FILE, 'utf8'))
+    } catch {}
+  }
+  if (Array.isArray(accList)) {
+    for (const a of accList) {
+      if (a && typeof a.username === 'string' && typeof a.hash === 'string') {
+        accounts.set(a.username.toLowerCase(), a)
       }
     }
-  } catch {}
-  try {
-    const raw = JSON.parse(await readFile(SESSIONS_FILE, 'utf8'))
-    const now = Date.now()
-    if (Array.isArray(raw)) {
-      for (const s of raw) {
-        if (s && s.token && s.username && s.expiresAt > now) {
-          sessions.set(s.token, { username: s.username, expiresAt: s.expiresAt })
-        }
+  }
+  if (!Array.isArray(sessList)) {
+    try {
+      sessList = JSON.parse(await readFile(SESSIONS_FILE, 'utf8'))
+    } catch {}
+  }
+  const now = Date.now()
+  if (Array.isArray(sessList)) {
+    for (const s of sessList) {
+      if (s && s.token && s.username && s.expiresAt > now) {
+        sessions.set(s.token, { username: s.username, expiresAt: s.expiresAt })
       }
     }
-  } catch {}
+  }
 }
 
 let savePending = null
 async function flushAuthStoreNow() {
   clearTimeout(savePending)
   savePending = null
+  const accJson = JSON.stringify([...accounts.values()])
+  const now = Date.now()
+  const active = []
+  for (const [token, s] of sessions) {
+    if (s.expiresAt > now) active.push({ token, ...s })
+    else sessions.delete(token)
+  }
+  const sessJson = JSON.stringify(active)
   try {
     await mkdir(DATA_DIR, { recursive: true, mode: 0o700 })
-    await writeFile(
-      ACCOUNTS_FILE,
-      JSON.stringify([...accounts.values()]),
-      { mode: 0o600 },
-    )
-    const now = Date.now()
-    const active = []
-    for (const [token, s] of sessions) {
-      if (s.expiresAt > now) active.push({ token, ...s })
-      else sessions.delete(token)
-    }
-    await writeFile(SESSIONS_FILE, JSON.stringify(active), { mode: 0o600 })
+    await writeFile(ACCOUNTS_FILE, accJson, { mode: 0o600 })
+    await writeFile(SESSIONS_FILE, sessJson, { mode: 0o600 })
   } catch {}
+  if (HAS_CLOUD_DB) {
+    await Promise.all([
+      upstashCmd(['SET', 'eh:accounts', accJson]),
+      upstashCmd(['SET', 'eh:sessions', sessJson]),
+    ])
+  }
 }
 
 function persistAuthStore(immediate = false) {
@@ -105,9 +152,39 @@ function hashPassword(password, saltHex) {
 }
 
 function verifyPassword(password, saltHex, expectedHex) {
+  if (typeof saltHex !== 'string' || typeof expectedHex !== 'string') return false
+  if (!/^[a-f0-9]{16,64}$/i.test(saltHex) || !/^[a-f0-9]{128}$/i.test(expectedHex)) return false
   const actual = Buffer.from(hashPassword(password, saltHex), 'hex')
   const expected = Buffer.from(expectedHex, 'hex')
   return actual.length === expected.length && timingSafeEqual(actual, expected)
+}
+
+function sha256Hex(str) {
+  return createHash('sha256').update(String(str), 'utf8').digest('hex')
+}
+
+function timingSafeHexEqual(aHex, bHex) {
+  if (typeof aHex !== 'string' || typeof bHex !== 'string' || aHex.length !== bHex.length) {
+    return false
+  }
+  if (!/^[a-f0-9]+$/i.test(aHex) || !/^[a-f0-9]+$/i.test(bHex)) return false
+  return timingSafeEqual(Buffer.from(aHex, 'hex'), Buffer.from(bHex, 'hex'))
+}
+
+function findAccountByIdentifier(raw) {
+  const id = String(raw || '').trim().toLowerCase()
+  if (!id) return null
+  const byUser = accounts.get(id)
+  if (byUser) return byUser
+  // Fallback: allow signing in with Callsign if uniquely matched
+  let match = null
+  for (const acc of accounts.values()) {
+    if (acc.callsign && acc.callsign.toLowerCase() === id) {
+      if (match) return null // ambiguous callsign
+      match = acc
+    }
+  }
+  return match
 }
 
 function publicUser(acc) {
@@ -117,6 +194,44 @@ function publicUser(acc) {
     callsign: acc.callsign,
     color: acc.color,
   }
+}
+
+function portableBackup(acc) {
+  return {
+    username: acc.username,
+    agentId: acc.agentId,
+    callsign: acc.callsign,
+    color: acc.color,
+    salt: acc.salt,
+    hash: acc.hash,
+    deviceKeyHash: acc.deviceKeyHash || '',
+  }
+}
+
+function validateBackupPayload(b) {
+  if (!b || typeof b !== 'object') return null
+  const username = String(b.username || '').trim()
+  const callsign = String(b.callsign || username)
+    .trim()
+    .replace(/[^\w .-]/g, '')
+    .slice(0, 16)
+  const agentId = String(b.agentId || '').trim()
+  const color = /^#[0-9a-fA-F]{6}$/.test(b.color) ? b.color : '#58ffdc'
+  const salt = String(b.salt || '')
+  const hash = String(b.hash || '')
+  const deviceKeyHash = String(b.deviceKeyHash || '')
+  if (!/^[a-zA-Z0-9_-]{3,20}$/.test(username)) return null
+  if (callsign.length < 2) return null
+  if (!/^AGT-[A-Z0-9]{4,8}$/.test(agentId)) return null
+  if (!/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(hash)) return null
+  if (deviceKeyHash && !/^[a-f0-9]{64}$/i.test(deviceKeyHash)) return null
+  return { username, agentId, callsign, color, salt, hash, deviceKeyHash }
+}
+
+function issueDeviceKey(acc) {
+  const deviceKey = randomBytes(32).toString('base64url')
+  acc.deviceKeyHash = sha256Hex(deviceKey)
+  return deviceKey
 }
 
 function createSession(username) {
@@ -208,9 +323,19 @@ function isLoopback(addr) {
   return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
 }
 
+function isPrivateOrLoopback(addr) {
+  const ip = String(addr || '').replace(/^::ffff:/i, '')
+  if (ip === '127.0.0.1' || ip === '::1') return true
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return true
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip)) return true
+  if (/^(fc|fd|fe[89ab])/i.test(ip)) return true
+  return false
+}
+
 function clientIp(req) {
   const remote = req.socket.remoteAddress || ''
-  if (TRUST_PROXY && isLoopback(remote)) {
+  if (TRUST_PROXY && isPrivateOrLoopback(remote)) {
     const fwd = req.headers['x-forwarded-for']
     if (typeof fwd === 'string' && fwd.trim()) {
       return fwd.split(',')[0].trim()
@@ -453,6 +578,7 @@ const server = createServer(async (req, res) => {
         accounts: accounts.size,
         online: lobbyAgents.size,
         squads: squads.size,
+        persistentDb: HAS_CLOUD_DB,
       })
     }
     if (!isOriginAllowed(req)) return sendJson(res, req, 403, { error: 'Origin not allowed' })
@@ -481,6 +607,9 @@ const server = createServer(async (req, res) => {
         if (accounts.has(key)) {
           return sendJson(res, req, 409, { error: 'Username already taken. Sign in instead.' })
         }
+        if (accounts.size >= 10000) {
+          return sendJson(res, req, 503, { error: 'Account registry is full.' })
+        }
         const salt = randomBytes(16).toString('hex')
         const acc = {
           username,
@@ -489,12 +618,20 @@ const server = createServer(async (req, res) => {
           color,
           salt,
           hash: hashPassword(password, salt),
+          deviceKeyHash: '',
           save: null,
           updatedAt: Date.now(),
         }
+        const deviceKey = issueDeviceKey(acc)
         accounts.set(key, acc)
         const token = createSession(username)
-        return sendJson(res, req, 201, { token, user: publicUser(acc), save: null })
+        return sendJson(res, req, 201, {
+          token,
+          deviceKey,
+          backup: portableBackup(acc),
+          user: publicUser(acc),
+          save: null,
+        })
       } catch {
         return sendJson(res, req, 400, { error: 'Invalid registration payload.' })
       }
@@ -506,21 +643,165 @@ const server = createServer(async (req, res) => {
         const body = await readJsonBody(req, 4096)
         const username = String(body.username || '').trim()
         const password = String(body.password || '')
-        const acc = accounts.get(username.toLowerCase())
-        if (!acc || !verifyPassword(password, acc.salt, acc.hash)) {
-          return sendJson(res, req, 401, { error: 'Invalid username or password.' })
+        const acc = findAccountByIdentifier(username)
+        if (!acc) {
+          return sendJson(res, req, 404, {
+            code: 'account_not_found',
+            ephemeral: !HAS_CLOUD_DB,
+            error: HAS_CLOUD_DB
+              ? 'Account not found. Check your username or tap Create Agent.'
+              : 'Account not found on server (free server resets memory after sleep/update). Tap Create Agent to re-register, or sign in on your original device to auto-restore.',
+          })
         }
+        if (!verifyPassword(password, acc.salt, acc.hash)) {
+          return sendJson(res, req, 401, {
+            code: 'wrong_password',
+            error: 'Incorrect password. Please check your password and try again.',
+          })
+        }
+        const deviceKey = issueDeviceKey(acc)
         const token = createSession(acc.username)
-        return sendJson(res, req, 200, { token, user: publicUser(acc), save: acc.save })
+        return sendJson(res, req, 200, {
+          token,
+          deviceKey,
+          backup: portableBackup(acc),
+          user: publicUser(acc),
+          save: acc.save,
+        })
       } catch {
         return sendJson(res, req, 400, { error: 'Invalid login payload.' })
       }
     }
 
+    // Self-healing password-verified restore when an ephemeral free-tier server restarted & lost .data/
+    if (req.url === '/api/restore-login' && req.method === 'POST') {
+      if (!checkAuthRate(ip)) return sendJson(res, req, 429, { error: 'Too many login attempts. Wait a minute.' })
+      try {
+        const body = await readJsonBody(req, 20480)
+        const password = String(body.password || '')
+        const clean = validateBackupPayload(body.backup)
+        if (!clean || !password) {
+          return sendJson(res, req, 400, { error: 'Invalid account backup.' })
+        }
+        const key = clean.username.toLowerCase()
+        // Never overwrite an already-live account on the server!
+        if (accounts.has(key)) {
+          const existing = accounts.get(key)
+          if (!verifyPassword(password, existing.salt, existing.hash)) {
+            return sendJson(res, req, 401, {
+              code: 'wrong_password',
+              error: 'Incorrect password. Please try again.',
+            })
+          }
+          const deviceKey = issueDeviceKey(existing)
+          const token = createSession(existing.username)
+          return sendJson(res, req, 200, {
+            token,
+            deviceKey,
+            backup: portableBackup(existing),
+            user: publicUser(existing),
+            save: existing.save,
+          })
+        }
+        // Verify password against the salted scrypt hash stored on the user's device!
+        if (!verifyPassword(password, clean.salt, clean.hash)) {
+          return sendJson(res, req, 401, {
+            code: 'wrong_password',
+            error: 'Incorrect password. Please try again.',
+          })
+        }
+        if (accounts.size >= 10000) {
+          return sendJson(res, req, 503, { error: 'Account registry is full.' })
+        }
+        const restoredSave =
+          body.save && typeof body.save === 'object' && !Array.isArray(body.save)
+            ? body.save
+            : null
+        const acc = {
+          ...clean,
+          save: restoredSave,
+          updatedAt: Date.now(),
+        }
+        const deviceKey = issueDeviceKey(acc)
+        accounts.set(key, acc)
+        const token = createSession(acc.username)
+        return sendJson(res, req, 200, {
+          token,
+          deviceKey,
+          backup: portableBackup(acc),
+          user: publicUser(acc),
+          save: acc.save,
+          restored: true,
+        })
+      } catch {
+        return sendJson(res, req, 400, { error: 'Could not restore account.' })
+      }
+    }
+
+    // Seamless session rehydration after an ephemeral server sleep/redeploy (verified via deviceKey -> deviceKeyHash)
+    if (req.url === '/api/rehydrate' && req.method === 'POST') {
+      if (!checkAuthRate(ip)) return sendJson(res, req, 429, { error: 'Too many requests.' })
+      try {
+        const body = await readJsonBody(req, 20480)
+        const deviceKey = String(body.deviceKey || '')
+        const clean = validateBackupPayload(body.backup)
+        if (!clean || !clean.deviceKeyHash || deviceKey.length < 24) {
+          return sendJson(res, req, 401, { error: 'Invalid session recovery token.' })
+        }
+        if (!timingSafeHexEqual(sha256Hex(deviceKey), clean.deviceKeyHash)) {
+          return sendJson(res, req, 401, { error: 'Session verification failed.' })
+        }
+        const key = clean.username.toLowerCase()
+        let acc = accounts.get(key)
+        if (acc) {
+          // Only rehydrate an existing server account if it matches the exact same deviceKeyHash
+          if (!acc.deviceKeyHash || !timingSafeHexEqual(acc.deviceKeyHash, clean.deviceKeyHash)) {
+            return sendJson(res, req, 401, { error: 'Session expired. Please sign in.' })
+          }
+        } else {
+          if (accounts.size >= 10000) {
+            return sendJson(res, req, 503, { error: 'Account registry is full.' })
+          }
+          const restoredSave =
+            body.save && typeof body.save === 'object' && !Array.isArray(body.save)
+              ? body.save
+              : null
+          acc = {
+            ...clean,
+            save: restoredSave,
+            updatedAt: Date.now(),
+          }
+          accounts.set(key, acc)
+        }
+        const newDeviceKey = issueDeviceKey(acc)
+        const token = createSession(acc.username)
+        return sendJson(res, req, 200, {
+          token,
+          deviceKey: newDeviceKey,
+          backup: portableBackup(acc),
+          user: publicUser(acc),
+          save: acc.save,
+          restored: true,
+        })
+      } catch {
+        return sendJson(res, req, 400, { error: 'Could not restore session.' })
+      }
+    }
+
     if (req.url === '/api/me' && req.method === 'GET') {
       const acc = authenticateToken(getBearer(req))
-      if (!acc) return sendJson(res, req, 401, { error: 'Session expired.' })
-      return sendJson(res, req, 200, { user: publicUser(acc), save: acc.save })
+      if (!acc) {
+        return sendJson(res, req, 401, {
+          code: 'session_missing',
+          ephemeral: !HAS_CLOUD_DB,
+          error: 'Session expired.',
+        })
+      }
+      return sendJson(res, req, 200, {
+        user: publicUser(acc),
+        backup: portableBackup(acc),
+        save: acc.save,
+      })
     }
 
     if (req.url === '/api/save' && req.method === 'POST') {

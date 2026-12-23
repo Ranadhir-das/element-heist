@@ -48,6 +48,7 @@ This repository includes `render.yaml`, `"start": "node server.mjs"`, `/api/heal
    - **Health Check Path:** `/api/health`
    - **Env Var:** `TRUST_PROXY=1`
 3. Once deployed (e.g. `https://element-heist.onrender.com`), share your Render URL or a short Squad Invite link (`https://element-heist.onrender.com/?sq=SQ-XXXX`) with your friend — both players can register/sign in, sync onto the same mission, chat live (E2EE), and talk over voice!
+4. **Account persistence on Render Free Tier:** Free Render services have an ephemeral filesystem that resets `.data/` on sleep or redeploy. The client includes automatic **self-healing device recovery** (salted verifier backup — no plaintext passwords stored) so your ID & password continue working on your device even after Render sleeps or redeploys. For permanent cross-device account persistence across sleeps, optionally add a free-tier [Upstash Redis](https://upstash.com) database and set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Render → **Environment**.
 
 ## Build and relay
 
