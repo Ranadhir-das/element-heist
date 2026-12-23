@@ -1,0 +1,9 @@
+# Replace the example name with a DNS name you control.
+# Start the relay with:
+#   TRUST_PROXY=1 ALLOWED_ORIGINS=https://game.example.com node server.mjs
+game.example.com {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	reverse_proxy 127.0.0.1:8787
+}

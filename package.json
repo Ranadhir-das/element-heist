@@ -1,0 +1,31 @@
+{
+  "name": "periodic-vice",
+  "version": "0.1.0",
+  "description": "Element Heist Kolkata • field test",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node tests/integrity.mjs",
+    "build": "vite build",
+    "dev": "vite",
+    "relay": "node server.mjs",
+    "verify": "bash tests/run.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "peerjs": "^1.5.5",
+    "periodic-table": "^0.0.8",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.174.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^6.4.6"
+  }
+}

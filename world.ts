@@ -1,0 +1,2283 @@
+import { extra } from './exhibits'
+import {
+  road,
+  roadBump,
+  paving,
+  pavingBump,
+  grassTex,
+  labFloor,
+  barkTex,
+  barkBump,
+  palmBarkTex,
+  leafClusterTex,
+  gulmoharClusterTex,
+  palmFrondTex,
+  fabricBump,
+  soft,
+  cloudTex,
+  faceTexture,
+  glow,
+  shadow,
+  facade,
+  glowPhase,
+} from './scenery'
+import * as T from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import db from 'periodic-table/data.json'
+import { cases, shops } from './cases'
+import R from '@dimforge/rapier3d-compat'
+
+export const V = T.Vector3,
+  scene = new T.Scene(),
+  cam = new T.PerspectiveCamera(59, 1, 0.22, 1200),
+  renderer = new T.WebGLRenderer({
+    antialias: true,
+    alpha: false,
+    powerPreference: 'high-performance',
+  })
+
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault()
+  window.dispatchEvent(new Event('fieldcontextlost'))
+})
+renderer.toneMapping = T.ACESFilmicToneMapping
+renderer.toneMappingExposure = 1.12
+renderer.shadowMap.enabled = true
+renderer.shadowMap.type = T.PCFSoftShadowMap
+document.body.prepend(renderer.domElement)
+
+// Deferred lightweight procedural PBR studio/sky environment map (initialized inside init() after splash paints)
+function buildEnvironment() {
+  try {
+    const pmrem = new T.PMREMGenerator(renderer)
+    const envScene = new T.Scene()
+    const envGeo = new T.SphereGeometry(50, 12, 8)
+    const ec = document.createElement('canvas')
+    ec.width = 8
+    ec.height = 32
+    const ectx = ec.getContext('2d')
+    const eg = ectx.createLinearGradient(0, 0, 0, 32)
+    eg.addColorStop(0, '#3e8de0')
+    eg.addColorStop(0.45, '#b6e2f8')
+    eg.addColorStop(0.55, '#ffe4b8')
+    eg.addColorStop(1, '#26384a')
+    ectx.fillStyle = eg
+    ectx.fillRect(0, 0, 8, 32)
+    const etex = new T.CanvasTexture(ec)
+    etex.colorSpace = T.SRGBColorSpace
+    envScene.add(
+      new T.Mesh(envGeo, new T.MeshBasicMaterial({ map: etex, side: T.BackSide })),
+    )
+    const envRT = pmrem.fromScene(envScene, 0)
+    scene.environment = envRT.texture
+    ;(scene as any).environmentIntensity = 0.58
+    pmrem.dispose()
+  } catch {}
+}
+
+function resize() {
+  cam.aspect = innerWidth / innerHeight
+  cam.updateProjectionMatrix()
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+  renderer.setSize(innerWidth, innerHeight)
+}
+onresize = resize
+resize()
+
+export const sun = new T.DirectionalLight(0xffe4c2, 2.55)
+const rimLight = new T.DirectionalLight(0x6ecbff, 0.65),
+  sky = new T.HemisphereLight(0xf2f8ff, 0x6c7c96, 1.45)
+sun.position.set(-70, 95, 45)
+sun.castShadow = true
+sun.shadow.mapSize.set(1024, 1024)
+sun.shadow.camera.near = 10
+sun.shadow.camera.far = 260
+sun.shadow.camera.left = -40
+sun.shadow.camera.right = 40
+sun.shadow.camera.top = 40
+sun.shadow.camera.bottom = -40
+sun.shadow.bias = -0.0008
+rimLight.position.set(85, 45, -75)
+scene.add(sun, sun.target, rimLight, sky)
+scene.background = new T.Color(0x88c9eb)
+scene.fog = new T.FogExp2(0xc4dff0, 0.0046)
+
+// Dynamic sky dome + orbiting sun + drifting clouds
+const skyCanvas = document.createElement('canvas')
+skyCanvas.width = 4
+skyCanvas.height = 128
+const skyCtx = skyCanvas.getContext('2d')
+const skyTex = new T.CanvasTexture(skyCanvas)
+skyTex.colorSpace = T.SRGBColorSpace
+const skyDome = new T.Mesh(
+  new T.SphereGeometry(980, 24, 16),
+  new T.MeshBasicMaterial({
+    map: skyTex,
+    side: T.BackSide,
+    fog: false,
+    depthWrite: false,
+  }),
+)
+scene.add(skyDome)
+
+const sunDisc = new T.Sprite(
+  new T.SpriteMaterial({
+    color: 0xfff0c8,
+    map: soft,
+    blending: T.AdditiveBlending,
+    transparent: true,
+    fog: false,
+    depthWrite: false,
+  }),
+)
+sunDisc.scale.setScalar(145)
+scene.add(sunDisc)
+
+const cloudGroup = new T.Group()
+scene.add(cloudGroup)
+const cloudSprites = []
+for (let i = 0; i < 28; i++) {
+  const sp = new T.Sprite(
+    new T.SpriteMaterial({
+      map: cloudTex,
+      transparent: true,
+      opacity: 0.76,
+      fog: true,
+      depthWrite: false,
+    }),
+  )
+  const angle = (i / 28) * Math.PI * 2 + (i % 3) * 0.25
+  const rad = 115 + (i % 5) * 95
+  const h = 132 + (i % 4) * 26
+  sp.position.set(Math.cos(angle) * rad, h, Math.sin(angle) * rad)
+  sp.scale.set(98 + (i % 4) * 34, 44 + (i % 3) * 14, 1)
+  sp.userData = { angle, rad, speed: 0.006 + (i % 4) * 0.0025 }
+  cloudGroup.add(sp)
+  cloudSprites.push(sp)
+}
+
+let lastSkyBucket = -1
+const zenithNight = new T.Color(0x061228),
+  zenithDawn = new T.Color(0x375894),
+  zenithDay = new T.Color(0x1f73c9),
+  horizonNight = new T.Color(0x162a4d),
+  horizonDawn = new T.Color(0xff9c63),
+  horizonDay = new T.Color(0xbce6f9),
+  tmpTop = new T.Color(),
+  tmpMid = new T.Color(),
+  tmpBot = new T.Color()
+
+let sunDirX = -70,
+  sunDirY = 95,
+  sunDirZ = 45
+
+export function light(time, high, inside, focusPos = null) {
+  let k = Math.max(0, Math.sin(time * Math.PI * 2))
+  let dusk = Math.sin(Math.min(1, k * 2.2) * Math.PI)
+  let sunAngle = time * Math.PI * 2
+  sunDirX = Math.cos(sunAngle) * -85
+  sunDirY = Math.max(28, Math.sin(sunAngle) * 115)
+  sunDirZ = 52
+  const fx = focusPos && !inside ? Math.round(focusPos.x / 4) * 4 : 0
+  const fz = focusPos && !inside ? Math.round(focusPos.z / 4) * 4 : 0
+  sun.target.position.set(fx, 0, fz)
+  sun.position.set(fx + sunDirX, sunDirY, fz + sunDirZ)
+  sun.castShadow = !inside && !high && renderer.shadowMap.enabled
+
+  sunDisc.position.set(
+    Math.cos(sunAngle) * -560,
+    Math.sin(sunAngle) * 460 + 40,
+    240,
+  )
+  sunDisc.visible = !inside && !high && Math.sin(sunAngle) > -0.12
+  sunDisc.material.color.setHex(k < 0.35 ? 0xffb36c : 0xfff3cc)
+
+  tmpTop
+    .copy(zenithNight)
+    .lerp(zenithDawn, Math.min(1, k * 2.5))
+    .lerp(zenithDay, k)
+  tmpBot
+    .copy(horizonNight)
+    .lerp(horizonDawn, Math.min(1, k * 3))
+    .lerp(horizonDay, Math.max(0, k - 0.15) / 0.85)
+  tmpMid.copy(tmpTop).lerp(tmpBot, 0.52)
+
+  const bucket = Math.round(k * 60)
+  if (bucket !== lastSkyBucket) {
+    lastSkyBucket = bucket
+    const g = skyCtx.createLinearGradient(0, 0, 0, 128)
+    g.addColorStop(0, '#' + tmpTop.getHexString())
+    g.addColorStop(0.45, '#' + tmpMid.getHexString())
+    g.addColorStop(0.68, '#' + tmpBot.getHexString())
+    g.addColorStop(1, '#' + tmpBot.getHexString())
+    skyCtx.fillStyle = g
+    skyCtx.fillRect(0, 0, 4, 128)
+    skyTex.needsUpdate = true
+  }
+
+  glowPhase(k)
+  skyDome.visible = !inside
+  cloudGroup.visible = !inside && !high
+  for (let sp of cloudSprites) {
+    sp.material.color.setRGB(
+      0.28 + 0.72 * Math.min(1, k * 2.2),
+      0.34 + 0.62 * k,
+      0.48 + 0.48 * k,
+    )
+    sp.material.opacity = 0.22 + 0.54 * k
+  }
+  scene.background.copy(tmpBot)
+  scene.fog.color.copy(tmpBot)
+  scene.fog.density = inside ? 0.001 : high ? 0.00055 : 0.0044
+  sun.color.setHex(dusk > 0.45 ? 0xffbc82 : 0xfff3de)
+  sun.intensity = 0.3 + k * 2.35
+  rimLight.intensity = 0.3 + 0.45 * (1 - k)
+  sky.intensity = inside ? 2.5 : 0.72 + k * 1.15
+}
+
+export const group = (p, x = 0, y = 0, z = 0) => {
+  let g = new T.Group()
+  p.add(g)
+  g.position.set(x, y, z)
+  return g
+}
+
+export const city = group(scene),
+  room = group(scene)
+
+const cube = new T.BoxGeometry(),
+  round = new T.SphereGeometry(0.5, 20, 14),
+  cylinder = new T.CylinderGeometry(0.5, 0.5, 1, 16),
+  taperCyl = new T.CylinderGeometry(0.32, 0.54, 1, 12),
+  domeGeo = new T.SphereGeometry(0.5, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+  capsuleGeo = new T.CapsuleGeometry(0.5, 1, 6, 12),
+  tireGeo = new T.TorusGeometry(0.31, 0.115, 10, 22),
+  mats = new Map()
+
+// Anatomical sculpted coat/torso geometry (broad shoulders -> tapered waist -> flared jacket hem)
+const torsoGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.01, -0.34),
+    new T.Vector2(0.24, -0.33),
+    new T.Vector2(0.225, -0.14),
+    new T.Vector2(0.195, -0.02),
+    new T.Vector2(0.235, 0.14),
+    new T.Vector2(0.255, 0.28),
+    new T.Vector2(0.22, 0.34),
+    new T.Vector2(0.1, 0.36),
+    new T.Vector2(0.01, 0.36),
+  ],
+  16,
+)
+
+// Sculpted motorcycle teardrop fuel tank
+const tankGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.01, -0.34),
+    new T.Vector2(0.14, -0.31),
+    new T.Vector2(0.22, -0.14),
+    new T.Vector2(0.25, 0.08),
+    new T.Vector2(0.21, 0.25),
+    new T.Vector2(0.11, 0.33),
+    new T.Vector2(0.01, 0.35),
+  ],
+  14,
+)
+tankGeo.rotateX(Math.PI / 2)
+
+// Helper to merge multiple BufferGeometries without extra dependencies
+function mergeSimpleGeos(geos) {
+  let totalPos = 0,
+    totalIdx = 0
+  for (const g of geos) {
+    totalPos += g.attributes.position.count
+    totalIdx += g.index ? g.index.count : g.attributes.position.count
+  }
+  const pos = new Float32Array(totalPos * 3)
+  const norm = new Float32Array(totalPos * 3)
+  const uv = new Float32Array(totalPos * 2)
+  const idx = new Uint32Array(totalIdx)
+  let pOff = 0,
+    iOff = 0
+  for (const g of geos) {
+    const p = g.attributes.position
+    const n = g.attributes.normal
+    const u = g.attributes.uv
+    pos.set(p.array, pOff * 3)
+    norm.set(n.array, pOff * 3)
+    uv.set(u.array, pOff * 2)
+    if (g.index) {
+      for (let k = 0; k < g.index.count; k++) idx[iOff + k] = g.index.getX(k) + pOff
+      iOff += g.index.count
+    } else {
+      for (let k = 0; k < p.count; k++) idx[iOff + k] = pOff + k
+      iOff += p.count
+    }
+    pOff += p.count
+    g.dispose()
+  }
+  const out = new T.BufferGeometry()
+  out.setAttribute('position', new T.BufferAttribute(pos, 3))
+  out.setAttribute('normal', new T.BufferAttribute(norm, 3))
+  out.setAttribute('uv', new T.BufferAttribute(uv, 2))
+  out.setIndex(new T.BufferAttribute(idx, 1))
+  return out
+}
+
+// Realistic 4-plane crossed domed botanical leaf bouquet (looks lush from 360° & overhead!)
+const bouquetGeo = (() => {
+  const parts = []
+  const configs = [
+    [0, 0.24, 0],
+    [Math.PI / 3, -0.22, 0.08],
+    [(2 * Math.PI) / 3, 0.2, -0.06],
+    [0.4, -Math.PI / 2 + 0.16, 0.24],
+  ]
+  for (const [ry, rx, yOff] of configs) {
+    const g = new T.PlaneGeometry(1.75, 1.75, 2, 2)
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i),
+        py = p.getY(i)
+      p.setZ(i, -(px * px + py * py) * 0.16)
+    }
+    g.rotateX(rx)
+    g.rotateY(ry)
+    g.translate(0, yOff, 0)
+    g.computeVertexNormals()
+    parts.push(g)
+  }
+  return mergeSimpleGeos(parts)
+})()
+
+// Gracefully arched pinnate Royal Palm frond plane (mapped to alpha-cutout palmFrondTex!)
+const palmLeafGeo = (() => {
+  const g = new T.PlaneGeometry(1.55, 3.15, 2, 7)
+  g.rotateX(-Math.PI / 2)
+  g.translate(0, 0, 1.575)
+  const p = g.attributes.position
+  const u = g.attributes.uv
+  for (let i = 0; i < p.count; i++) {
+    const px = p.getX(i),
+      pz = p.getZ(i)
+    const t = pz / 3.15
+    const arch = Math.sin(t * 2.15) * 0.62 - t * t * 0.96
+    const vFold = -Math.abs(px) * 0.18
+    p.setY(i, arch + vFold)
+    u.setY(i, t)
+  }
+  g.computeVertexNormals()
+  return g
+})()
+
+// True sculpted Kolkata Hindustan Ambassador Taxi body silhouette (ExtrudeGeometry + smooth bevels!)
+const taxiBodyGeo = (() => {
+  const s = new T.Shape()
+  s.moveTo(-1.98, 0.42)
+  s.lineTo(-2.02, 0.78)
+  s.quadraticCurveTo(-1.95, 1.0, -1.52, 1.02)
+  s.lineTo(-1.2, 1.04)
+  s.lineTo(-0.88, 1.56)
+  s.quadraticCurveTo(-0.1, 1.72, 0.64, 1.56)
+  s.lineTo(0.98, 1.06)
+  s.quadraticCurveTo(1.58, 1.08, 1.98, 0.89)
+  s.quadraticCurveTo(2.08, 0.76, 2.02, 0.44)
+  s.lineTo(1.88, 0.36)
+  s.lineTo(-1.86, 0.36)
+  s.closePath()
+  const g = new T.ExtrudeGeometry(s, {
+    depth: 1.56,
+    bevelEnabled: true,
+    bevelThickness: 0.14,
+    bevelSize: 0.1,
+    bevelSegments: 3,
+    curveSegments: 10,
+  })
+  g.translate(0, 0, -0.78)
+  g.rotateY(-Math.PI / 2)
+  g.computeVertexNormals()
+  return g
+})()
+
+// Sleek modern fastback sedan body silhouette (ExtrudeGeometry + smooth bevels!)
+const sedanBodyGeo = (() => {
+  const s = new T.Shape()
+  s.moveTo(-1.98, 0.38)
+  s.lineTo(-2.02, 0.86)
+  s.lineTo(-1.66, 1.01)
+  s.lineTo(-1.12, 1.05)
+  s.lineTo(-0.62, 1.48)
+  s.quadraticCurveTo(0.05, 1.54, 0.56, 1.46)
+  s.lineTo(1.06, 1.0)
+  s.quadraticCurveTo(1.66, 0.96, 2.03, 0.76)
+  s.lineTo(2.02, 0.42)
+  s.lineTo(1.86, 0.34)
+  s.lineTo(-1.86, 0.34)
+  s.closePath()
+  const g = new T.ExtrudeGeometry(s, {
+    depth: 1.58,
+    bevelEnabled: true,
+    bevelThickness: 0.13,
+    bevelSize: 0.09,
+    bevelSegments: 3,
+    curveSegments: 10,
+  })
+  g.translate(0, 0, -0.79)
+  g.rotateY(-Math.PI / 2)
+  g.computeVertexNormals()
+  return g
+})()
+
+// Shared textured natural materials for realistic trees
+const barkMat = new T.MeshStandardMaterial({
+  map: barkTex,
+  bumpMap: barkBump,
+  bumpScale: 0.14,
+  roughness: 0.92,
+  metalness: 0.02,
+})
+const palmBarkMat = new T.MeshStandardMaterial({
+  map: palmBarkTex,
+  roughness: 0.9,
+  metalness: 0.02,
+})
+const leafCardMat = new T.MeshStandardMaterial({
+  map: leafClusterTex,
+  alphaTest: 0.42,
+  side: T.DoubleSide,
+  roughness: 0.76,
+  metalness: 0.02,
+})
+const gulmoharCardMat = new T.MeshStandardMaterial({
+  map: gulmoharClusterTex,
+  alphaTest: 0.42,
+  side: T.DoubleSide,
+  roughness: 0.74,
+  metalness: 0.02,
+})
+const palmFrondMat = new T.MeshStandardMaterial({
+  map: palmFrondTex,
+  alphaTest: 0.4,
+  side: T.DoubleSide,
+  roughness: 0.72,
+  metalness: 0.02,
+})
+
+const carClearcoatMats = new Map()
+function carPaintMat(hex) {
+  if (!carClearcoatMats.has(hex)) {
+    carClearcoatMats.set(
+      hex,
+      new T.MeshPhysicalMaterial({
+        color: hex,
+        roughness: 0.24,
+        metalness: 0.34,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.12,
+      }),
+    )
+  }
+  return carClearcoatMats.get(hex)
+}
+
+function mesh(p, geo, c, x, y, z, w, h, d) {
+  if (!mats.has(c))
+    mats.set(
+      c,
+      new T.MeshStandardMaterial({ color: c, roughness: 0.56, metalness: 0.12 }),
+    )
+  let m = new T.Mesh(geo, mats.get(c))
+  m.scale.set(w, h, d)
+  m.position.set(x, y, z)
+  m.castShadow = true
+  m.receiveShadow = true
+  p.add(m)
+  return m
+}
+
+export const box = (p, c, ...a) => mesh(p, cube, c, ...a),
+  ball = (p, c, ...a) => mesh(p, round, c, ...a),
+  cyl = (p, c, ...a) => mesh(p, cylinder, c, ...a)
+
+export function sign(
+  p,
+  s,
+  x,
+  y,
+  z,
+  w,
+  h,
+  bg = '#092036',
+  ink = '#68ffe1',
+  res = 256,
+) {
+  let a = document.createElement('canvas')
+  a.width = res
+  a.height = Math.min(res, Math.ceil((res * h) / w))
+  let ctx = a.getContext('2d')
+  let tex = new T.CanvasTexture(a)
+  tex.colorSpace = T.SRGBColorSpace
+  let m = new T.Mesh(
+    new T.PlaneGeometry(w, h),
+    new T.MeshBasicMaterial({ map: tex, toneMapped: false }),
+  )
+  m.position.set(x, y, z)
+  p.add(m)
+  m.userData.write = (s) => {
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, res, a.height)
+    ctx.strokeStyle = ink
+    ctx.globalAlpha = 0.34
+    ctx.lineWidth = Math.max(2, res / 80)
+    ctx.strokeRect(3, 3, res - 6, a.height - 6)
+    ctx.globalAlpha = 1
+    ctx.fillStyle = ink
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    let lines = s.split('|')
+    ctx.font =
+      'bold ' + Math.floor((a.height * 0.58) / lines.length) + 'px system-ui, Arial'
+    lines.forEach((l, i) =>
+      ctx.fillText(
+        l,
+        res / 2,
+        (a.height * (i + 0.52)) / lines.length,
+        Math.floor(res * 0.9),
+      ),
+    )
+    tex.needsUpdate = true
+  }
+  m.userData.write(s)
+  return m
+}
+
+function batch(p, castShadow = true) {
+  p.updateWorldMatrix(true, true)
+  let buckets = new Map(),
+    inv = p.matrixWorld.clone().invert()
+  p.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.userData.noBatch) return
+    if ((o.material.map || o.material.transparent) && !o.userData.batchMat) return
+    let key = o.geometry.uuid + '|' + (o.userData.batchMat ? o.material.uuid : 'p')
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key).push(o)
+  })
+  for (let list of buckets.values()) {
+    const first = list[0]
+    const useOwnMat = !!first.userData.batchMat
+    let im = new T.InstancedMesh(
+      first.geometry,
+      useOwnMat
+        ? first.material
+        : new T.MeshStandardMaterial({
+            roughness: 0.5,
+            metalness: 0.16,
+          }),
+      list.length,
+    )
+    im.castShadow = castShadow && !first.userData.noCastShadow
+    im.receiveShadow = true
+    const white = new T.Color(0xffffff)
+    list.forEach((o, i) => {
+      im.setMatrixAt(i, new T.Matrix4().multiplyMatrices(inv, o.matrixWorld))
+      im.setColorAt(i, o.userData.tint || (useOwnMat ? white : o.material.color))
+      o.removeFromParent()
+    })
+    p.add(im)
+  }
+}
+
+const tailoredShape = new RoundedBoxGeometry(1, 1, 1, 2, 0.2)
+const rounded = (p, c, ...a) => mesh(p, tailoredShape, c, ...a)
+const dark = 0x142030,
+  steel = 0x8fa5b5,
+  chrome = 0xe3ecf2,
+  cream = 0xf4dfba,
+  gold = 0xffb312,
+  blue = 0x0a4d84
+
+// Next-Gen Sculpted 3D Characters (anatomical capsule limbs, lathe torso, 3D shades/visor, woven fabric & breathing)
+export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
+  let g = group(p),
+    body = group(g)
+  const skinPalette = [0xc98b64, 0xb0724f, 0xbc7c58, 0x9c6142]
+  const skinCol = spy || isPartner ? 0xc2835d : skinPalette[Math.abs(shirt) % 4]
+  const skinHex = '#' + skinCol.toString(16).padStart(6, '0')
+  const hairCol = spy ? 0x16141a : isPartner ? 0x121d26 : 0x201519
+  const hairHex = '#' + hairCol.toString(16).padStart(6, '0')
+  const coatCol = spy ? 0x132236 : isPartner ? 0x0e3f4f : shirt
+  const accentCol = spy ? 0x4effdf : isPartner ? 0x35e6ff : 0xf4cf76
+
+  // Sculpted anatomical head (textured face UV u=0.5 facing +Z + 3D ears, nose bridge, shades/visor!)
+  const headGroup = group(body, 0, 1.69, 0)
+  const headMat = new T.MeshStandardMaterial({
+    map: faceTexture(spy ? 'spy' : isPartner ? 'partner' : 'npc', skinHex, hairHex),
+    roughness: 0.54,
+    metalness: 0.03,
+  })
+  const head = new T.Mesh(round, headMat)
+  head.scale.set(0.33, 0.395, 0.355)
+  head.rotation.y = -Math.PI / 2
+  head.castShadow = true
+  head.receiveShadow = true
+  head.userData.noBatch = true
+  headGroup.add(head)
+
+  // Subtle 3D nose bridge + sculpted ears + neck
+  ball(headGroup, skinCol, 0, -0.02, 0.172, 0.045, 0.068, 0.05)
+  for (let side of [-1, 1]) {
+    ball(headGroup, skinCol, 0.162 * side, -0.02, 0, 0.044, 0.078, 0.056)
+  }
+  cyl(body, skinCol, 0, 1.47, 0, 0.125, 0.17, 0.125)
+
+  // Sculpted 3D eyewear for Spy (sleek curved aviator sunglasses) & Partner (glowing holographic tactical visor)
+  if (spy) {
+    const lensMat = new T.MeshPhysicalMaterial({
+      color: 0x0a1c28,
+      emissive: 0x0c3440,
+      emissiveIntensity: 0.3,
+      roughness: 0.06,
+      metalness: 0.72,
+      clearcoat: 1,
+    })
+    for (let side of [-1, 1]) {
+      const lens = new T.Mesh(round, lensMat)
+      lens.scale.set(0.115, 0.072, 0.026)
+      lens.position.set(side * 0.068, 0.012, 0.168)
+      lens.rotation.y = side * 0.16
+      lens.rotation.z = -side * 0.08
+      lens.userData.noBatch = true
+      headGroup.add(lens)
+      box(headGroup, chrome, side * 0.142, 0.024, 0.088, 0.01, 0.011, 0.165)
+    }
+    box(headGroup, chrome, 0, 0.032, 0.174, 0.145, 0.01, 0.012)
+    box(headGroup, chrome, 0, 0.018, 0.175, 0.044, 0.009, 0.012)
+  } else if (isPartner) {
+    const visor = new T.Mesh(
+      new T.CylinderGeometry(0.185, 0.185, 0.072, 16, 1, true, -0.78, 1.56),
+      new T.MeshStandardMaterial({
+        color: 0x35e6ff,
+        emissive: 0x22d9ff,
+        emissiveIntensity: 0.85,
+        roughness: 0.1,
+        metalness: 0.5,
+        side: T.DoubleSide,
+      }),
+    )
+    visor.position.set(0, 0.012, 0.005)
+    visor.userData.noBatch = true
+    headGroup.add(visor)
+    cyl(headGroup, accentCol, 0.175, -0.01, 0.02, 0.045, 0.048, 0.045).rotation.z =
+      Math.PI / 2
+  }
+
+  // Smooth layered domed hair hugging the head curvature
+  if (spy || isPartner) {
+    mesh(headGroup, domeGeo, hairCol, 0, 0.028, -0.01, 0.352, 0.34, 0.372)
+    ball(headGroup, hairCol, 0.02, 0.155, 0.045, 0.22, 0.095, 0.24).rotation.x = -0.2
+    ball(headGroup, hairCol, 0, 0.04, -0.085, 0.32, 0.23, 0.24)
+  } else if (shirt === 0xca4541 || shirt === 0xcad3e5) {
+    mesh(headGroup, domeGeo, hairCol, 0, 0.026, -0.01, 0.358, 0.33, 0.376)
+    ball(headGroup, hairCol, 0, -0.01, -0.195, 0.18, 0.18, 0.17)
+  } else {
+    mesh(headGroup, domeGeo, hairCol, 0, 0.026, -0.01, 0.352, 0.32, 0.37)
+  }
+
+  // Anatomical contoured torso (LatheGeometry with subtle woven fabric bump!)
+  const torsoMat = new T.MeshStandardMaterial({
+    color: coatCol,
+    bumpMap: fabricBump,
+    bumpScale: 0.02,
+    roughness: 0.62,
+    metalness: 0.08,
+  })
+  const torso = new T.Mesh(torsoGeo, torsoMat)
+  torso.position.set(0, 1.13, 0)
+  torso.scale.set(1.0, 0.98, 0.64)
+  torso.castShadow = true
+  torso.receiveShadow = true
+  torso.userData.noBatch = true
+  body.add(torso)
+
+  // Sculpted waist belt + metallic buckle
+  const belt = cyl(body, 0x0b121b, 0, 0.94, 0, 0.42, 0.068, 0.28)
+  belt.scale.set(0.42, 0.068, 0.28)
+  box(body, chrome, 0, 0.94, 0.145, 0.08, 0.052, 0.022)
+
+  if (spy || isPartner) {
+    // Crisp tailored V-neck white shirt, glowing spy tie, sculpted collar lapels & field pack
+    box(body, 0xf3f6fa, 0, 1.31, 0.125, 0.125, 0.22, 0.032)
+    box(body, accentCol, 0, 1.25, 0.148, 0.034, 0.22, 0.016)
+    for (let j of [-1, 1]) {
+      ball(body, coatCol, j * 0.215, 1.36, 0, 0.165, 0.15, 0.18)
+      rounded(body, 0x223854, j * 0.088, 1.29, 0.132, 0.062, 0.25, 0.028).rotation.z =
+        -0.27 * j
+      rounded(body, 0x0e1826, j * 0.12, 1.01, 0.138, 0.105, 0.026, 0.02)
+    }
+    // Glowing holo lapel badge, hip scanner pouch & contoured tactical backpack
+    box(body, accentCol, -0.13, 1.3, 0.15, 0.056, 0.018, 0.014)
+    rounded(body, 0x162436, 0.21, 0.92, 0.02, 0.075, 0.13, 0.11)
+    rounded(body, 0x1a2b3f, 0, 1.19, -0.155, 0.29, 0.33, 0.11)
+    box(body, accentCol, 0, 1.25, -0.214, 0.15, 0.026, 0.014)
+  } else if (shirt === 0xca4541 || shirt === 0xcad3e5) {
+    // Draped golden-bordered sari pallu across shoulder & back
+    rounded(body, 0xf8cf6a, 0.08, 1.17, 0.14, 0.1, 0.42, 0.032).rotation.z = 0.32
+    rounded(body, 0xf8cf6a, -0.085, 1.18, -0.14, 0.1, 0.4, 0.032).rotation.z = -0.28
+  } else {
+    // Embroidered Kolkata kurta placket + cross-body leather satchel
+    rounded(body, 0xf5d696, 0, 1.26, 0.14, 0.036, 0.25, 0.02)
+    rounded(body, 0x523728, 0.16, 0.94, -0.12, 0.15, 0.2, 0.09)
+  }
+  batch(body)
+
+  // Smooth anatomical CapsuleGeometry legs, arms, articulated elbows/knees & curved shoes
+  let legs = [],
+    arms = [],
+    knees = [],
+    elbows = []
+  const trouserCol = spy ? 0x0f1928 : isPartner ? 0x0f2b38 : 0x1d2938
+  for (let i of [-1, 1]) {
+    let l = group(g, i * 0.112, 0.87, 0),
+      a = group(g, i * 0.285, 1.35, 0)
+    let knee = group(l, 0, -0.41, 0)
+    // Smooth tapered thigh & calf capsules (seamless overlapping knee silhouette)
+    mesh(l, capsuleGeo, trouserCol, 0, -0.2, 0, 0.195, 0.255, 0.205)
+    mesh(knee, capsuleGeo, trouserCol, 0, -0.18, 0, 0.168, 0.245, 0.178)
+    // Anatomical sculpted shoe with rounded toe & glowing/contrast outsole
+    const shoe = mesh(knee, capsuleGeo, 0x101724, 0, -0.395, 0.055, 0.165, 0.13, 0.14)
+    shoe.rotation.x = Math.PI / 2
+    rounded(knee, spy || isPartner ? accentCol : 0xdce4eb, 0, -0.445, 0.055, 0.17, 0.028, 0.3)
+    batch(knee)
+    knees.push(knee)
+
+    // Smooth upper arm + articulated forearm + zero-z-fight cuff + smartwatch + rounded hand
+    let elbow = group(a, 0, -0.28, 0)
+    mesh(a, capsuleGeo, coatCol, 0, -0.135, 0, 0.148, 0.19, 0.152)
+    mesh(elbow, capsuleGeo, coatCol, 0, -0.115, 0, 0.128, 0.168, 0.132)
+    cyl(elbow, 0xf2f5f8, 0, -0.258, 0, 0.14, 0.048, 0.14)
+    if ((spy || isPartner) && i > 0) {
+      cyl(elbow, accentCol, 0, -0.286, 0, 0.144, 0.032, 0.144)
+    }
+    ball(elbow, skinCol, 0, -0.335, 0.01, 0.105, 0.135, 0.11)
+
+    if (i < 0 && (spy || isPartner)) {
+      // Sleek aluminum atomic-containment briefcase
+      box(elbow, dark, 0, -0.44, 0, 0.075, 0.1, 0.16)
+      rounded(elbow, 0xd8e6f0, 0, -0.64, 0, 0.155, 0.34, 0.5)
+      for (let j of [-1, 1]) {
+        box(elbow, 0x354d63, 0, -0.64, 0.185 * j, 0.165, 0.345, 0.025)
+        box(elbow, chrome, 0, -0.465, j * 0.16, 0.12, 0.032, 0.06)
+      }
+      box(elbow, dark, 0, -0.65, 0, 0.165, 0.038, 0.51)
+      box(elbow, accentCol, 0, -0.61, -0.255, 0.11, 0.048, 0.015)
+    }
+    batch(elbow)
+    elbows.push(elbow)
+    batch(a)
+    legs.push(l)
+    arms.push(a)
+  }
+
+  // Interactive 3D Task Props & VFX for the playable Spy (Holo-Scanner, Clay Chai Cup, Food Plate, Containment Element Orb & Recharge Aura!)
+  let taskProps: any = null
+  if (spy) {
+    const rightHand = elbows[1]
+    const leftHand = elbows[0]
+
+    // 1. Handheld Chemical Holo-Scanner + Volumetric Cyan Scan Cone
+    const scanner = group(rightHand, 0, -0.36, 0.06)
+    const scBody = rounded(scanner, 0x1b2d40, 0, 0, 0.06, 0.1, 0.055, 0.19)
+    scBody.userData.noBatch = true
+    const scScreen = box(scanner, 0x4effdf, 0, 0.032, 0.04, 0.072, 0.012, 0.1)
+    scScreen.material = new T.MeshBasicMaterial({ color: 0x58ffdc })
+    scScreen.userData.noBatch = true
+    const scanBeam = new T.Mesh(
+      new T.ConeGeometry(0.46, 1.35, 16, 1, true),
+      new T.MeshBasicMaterial({
+        color: 0x58ffdc,
+        transparent: true,
+        opacity: 0.24,
+        side: T.DoubleSide,
+        blending: T.AdditiveBlending,
+        depthWrite: false,
+      }),
+    )
+    scanBeam.rotation.x = -Math.PI / 2
+    scanBeam.position.set(0, 0, 0.84)
+    scanner.add(scanBeam)
+    scanner.visible = false
+
+    // 2. Kolkata Clay Chai Cup / Drink Tumbler + Rising Steam Glow
+    const cup = group(rightHand, 0, -0.35, 0.07)
+    const cupBody = new T.Mesh(
+      new T.CylinderGeometry(0.062, 0.044, 0.12, 12),
+      new T.MeshStandardMaterial({ color: 0xb85e38, roughness: 0.85 }),
+    )
+    const teaTop = new T.Mesh(
+      new T.CylinderGeometry(0.056, 0.056, 0.01, 12),
+      new T.MeshStandardMaterial({ color: 0xd99b52, roughness: 0.2 }),
+    )
+    teaTop.position.y = 0.055
+    const cupSteam = glow(cup, 0, 0.16, 0, 0.34, 0xfff0d4)
+    cup.add(cupBody, teaTop)
+    cup.visible = false
+
+    // 3. Kolkata Food Plate (Biryani / Roll / Sweets) + Warm Aroma Glow
+    const plate = group(rightHand, 0, -0.36, 0.1)
+    const dishBase = new T.Mesh(
+      new T.CylinderGeometry(0.145, 0.11, 0.025, 16),
+      new T.MeshStandardMaterial({ color: 0xf4f7fa, roughness: 0.2, metalness: 0.1 }),
+    )
+    const foodMound = new T.Mesh(
+      domeGeo,
+      new T.MeshStandardMaterial({ color: 0xf2b544, roughness: 0.5 }),
+    )
+    foodMound.scale.set(0.22, 0.14, 0.22)
+    foodMound.position.y = 0.01
+    const garnish = new T.Mesh(
+      round,
+      new T.MeshStandardMaterial({ color: 0xd94426, roughness: 0.45 }),
+    )
+    garnish.scale.set(0.07, 0.06, 0.07)
+    garnish.position.set(0.04, 0.065, 0.02)
+    const plateSteam = glow(plate, 0, 0.16, 0, 0.4, 0xffd578)
+    plate.add(dishBase, foodMound, garnish)
+    plate.visible = false
+
+    // 4. Floating Swirling Atomic Element Orb (flows from hand into containment briefcase on Seal!)
+    const orb = group(g, 0.26, 1.15, 0.32)
+    const orbCore = new T.Mesh(
+      round,
+      new T.MeshBasicMaterial({ color: 0x69ffe2 }),
+    )
+    orbCore.scale.setScalar(0.18)
+    const orbRingA = new T.Mesh(
+      new T.TorusGeometry(0.16, 0.012, 8, 24),
+      new T.MeshBasicMaterial({ color: 0xffd25a, transparent: true, opacity: 0.9 }),
+    )
+    const orbRingB = new T.Mesh(
+      new T.TorusGeometry(0.21, 0.01, 8, 24),
+      new T.MeshBasicMaterial({ color: 0x45e8ff, transparent: true, opacity: 0.78 }),
+    )
+    orbRingB.rotation.x = Math.PI / 2
+    glow(orb, 0, 0, 0, 0.72, 0x58ffdc)
+    orb.add(orbCore, orbRingA, orbRingB)
+    orb.visible = false
+
+    // 5. Containment Briefcase Activation Pulse Halo
+    const briefcasePulse = new T.Mesh(
+      new T.TorusGeometry(0.32, 0.022, 8, 28),
+      new T.MeshBasicMaterial({
+        color: 0x58ffdc,
+        transparent: true,
+        opacity: 0.85,
+        blending: T.AdditiveBlending,
+      }),
+    )
+    briefcasePulse.position.set(0, -0.64, 0)
+    briefcasePulse.rotation.y = Math.PI / 2
+    briefcasePulse.visible = false
+    leftHand.add(briefcasePulse)
+
+    // 6. Rising Energy / Reaction Aura Rings around Agent
+    const aura = group(g, 0, 0.2, 0)
+    const auraRingMat = new T.MeshBasicMaterial({
+      color: 0x58ffdc,
+      transparent: true,
+      opacity: 0.72,
+      blending: T.AdditiveBlending,
+      side: T.DoubleSide,
+    })
+    const auraRing1 = new T.Mesh(new T.TorusGeometry(0.56, 0.018, 8, 32), auraRingMat)
+    auraRing1.rotation.x = Math.PI / 2
+    const auraRing2 = new T.Mesh(
+      new T.TorusGeometry(0.42, 0.014, 8, 32),
+      auraRingMat.clone(),
+    )
+    auraRing2.rotation.x = Math.PI / 2
+    aura.add(auraRing1, auraRing2)
+    aura.visible = false
+
+    taskProps = {
+      scanner,
+      scanBeam,
+      cup,
+      cupSteam,
+      plate,
+      plateSteam,
+      orb,
+      orbRingA,
+      orbRingB,
+      briefcasePulse,
+      aura,
+      auraRing1,
+      auraRing2,
+    }
+  }
+
+  shadow(g, 0, 0.02, 0, 1.25, 0.78)
+  g.userData.body = body
+  g.userData.head = headGroup
+  g.userData.arms = arms
+  g.userData.elbows = elbows
+  g.userData.legs = legs
+  g.userData.knees = knees
+  g.userData.props = taskProps
+  g.userData.resetPose = () => {
+    g.rotation.x = 0
+    g.rotation.z = 0
+    body.position.set(0, 0, 0)
+    body.rotation.set(0, 0, 0)
+    headGroup.rotation.set(0, 0, 0)
+    for (let i of [0, 1]) {
+      arms[i].rotation.set(0, 0, 0)
+      elbows[i].rotation.set(0, 0, 0)
+      legs[i].rotation.set(0, 0, 0)
+      knees[i].rotation.set(0, 0, 0)
+    }
+    if (taskProps) {
+      taskProps.scanner.visible = false
+      taskProps.cup.visible = false
+      taskProps.plate.visible = false
+      taskProps.orb.visible = false
+      taskProps.briefcasePulse.visible = false
+      taskProps.aura.visible = false
+    }
+  }
+  g.userData.walk = (s) => {
+    body.rotation.x = 0
+    body.rotation.z = 0
+    for (let i of [0, 1]) {
+      let swing = i ? s : -s
+      legs[i].rotation.x = -swing
+      knees[i].rotation.x = Math.max(0, -swing) * 0.68
+      arms[i].rotation.x = swing * ((spy || isPartner) && i === 0 ? 0.3 : 0.72)
+      arms[i].rotation.z = 0
+      elbows[i].rotation.x = -Math.max(0, swing) * 0.42 - 0.08
+    }
+    body.position.y = Math.abs(s) * 0.045
+    body.rotation.y = -s * 0.11
+  }
+  g.userData.idle = (t) => {
+    body.position.y = Math.sin(t * 2.1) * 0.012
+    body.rotation.x = 0
+    body.rotation.z = 0
+    headGroup.rotation.x = 0
+    headGroup.rotation.y = Math.sin(t * 0.7) * 0.08
+  }
+  g.userData.sit = () => {
+    for (let i of [0, 1]) {
+      legs[i].rotation.x = -1.31
+      knees[i].rotation.x = 1.47
+      arms[i].rotation.x = -0.95
+      elbows[i].rotation.x = -0.45
+    }
+    body.rotation.x = 0.08
+  }
+  return g
+}
+
+const carColors = [0x1c7a85, 0x244678, 0xc22e30, 0xdce4ee, 0x354b5e, 0x187362]
+let carColorIdx = 0
+
+// Next-Gen Sculpted 3D Cars (ExtrudeGeometry Ambassador Taxi & Fastback Sedan w/ Clearcoat + Teardrop Bike)
+export function car(p, type) {
+  let g = group(p),
+    b = group(g),
+    bike = type === 'Bike',
+    taxi = type === 'Taxi',
+    c = taxi ? gold : bike ? 0xd92b28 : carColors[carColorIdx++ % carColors.length]
+  let wheels = []
+  shadow(g, 0, 0.045, 0, bike ? 1.45 : 3.7, bike ? 3.0 : 6.2)
+
+  if (bike) {
+    glow(g, 0, 1.18, 1.04, 1.15, 0xfff0be)
+    glow(g, 0, 0.94, -0.98, 0.55, 0xff2b1f)
+  } else {
+    for (let i of [-1, 1]) {
+      glow(g, i * 0.64, 0.76, 2.2, 1.15, 0xffe8b2)
+      glow(g, i * 0.66, 0.78, -2.14, 0.65, 0xff2c1f)
+    }
+  }
+
+  // High-detail 3D rubber torus tires + concave 5-spoke metallic alloy rims + brake calipers
+  for (let j of [-1, 1]) {
+    for (let i of bike ? [0] : [-1, 1]) {
+      let x = i * 0.91,
+        z = j * (bike ? 0.82 : 1.32),
+        w = group(g, x, 0.41, z)
+      const tire = mesh(w, tireGeo, 0x12161e, 0, 0, 0, 1, 1, 1)
+      tire.rotation.y = Math.PI / 2
+      cyl(w, 0x222a34, 0, 0, 0, 0.56, 0.22, 0.56).rotation.z = Math.PI / 2
+      cyl(w, chrome, 0, 0, 0, 0.48, 0.23, 0.48).rotation.z = Math.PI / 2
+      // Red performance brake caliper + 5 metallic alloy spokes
+      box(w, 0xc92a2a, i * 0.02, 0.07, -0.07, 0.16, 0.14, 0.12)
+      for (let s = 0; s < 5; s++) {
+        let spoke = box(w, 0x1a2430, 0, 0, 0, 0.24, 0.045, 0.44)
+        spoke.rotation.x = (s * Math.PI) / 5
+      }
+      cyl(w, chrome, 0, 0, 0, 0.16, 0.25, 0.16).rotation.z = Math.PI / 2
+      batch(w)
+      wheels.push(w)
+    }
+  }
+
+  if (bike) {
+    // Detailed Royal Enfield-inspired Kolkata Street Motorcycle
+    for (let i of [-1, 1]) {
+      cyl(b, chrome, 0.21 * i, 0.71, 0.68, 0.06, 0.92, 0.06).rotation.x = -0.28
+      cyl(b, 0x1f2834, 0.21 * i, 0.96, 0.6, 0.08, 0.28, 0.08).rotation.x = -0.28
+      rounded(b, dark, i * 0.18, 0.7, -0.34, 0.075, 0.12, 0.76).rotation.x = -0.36
+      cyl(b, gold, i * 0.17, 0.66, -0.56, 0.055, 0.44, 0.055).rotation.x = 0.28
+    }
+    // Ribbed air-cooled engine cylinder + crankcase + curved chrome exhaust muffler
+    rounded(b, 0x283340, 0, 0.62, 0.04, 0.4, 0.36, 0.52)
+    for (let fy = 0; fy < 4; fy++) {
+      box(b, chrome, 0, 0.55 + fy * 0.06, 0.08, 0.43, 0.018, 0.38)
+    }
+    cyl(b, chrome, 0.26, 0.48, -0.32, 0.095, 1.15, 0.095).rotation.x =
+      Math.PI / 2 - 0.16
+    cyl(b, chrome, 0.28, 0.56, -0.82, 0.135, 0.48, 0.135).rotation.x =
+      Math.PI / 2 - 0.2
+    // Sculpted teardrop clearcoat fuel tank
+    const tank = new T.Mesh(tankGeo, carPaintMat(c))
+    tank.position.set(0, 1.0, 0.28)
+    tank.scale.set(1.05, 0.92, 1.0)
+    tank.castShadow = true
+    tank.userData.noBatch = true
+    b.add(tank)
+    // Racing stripe + stepped dark leather seat + rear mudguard & taillight
+    box(b, cream, 0, 1.21, 0.28, 0.1, 0.018, 0.48)
+    rounded(b, 0x151b23, 0, 0.96, -0.32, 0.42, 0.15, 0.8)
+    rounded(b, c, 0, 0.92, -0.78, 0.34, 0.13, 0.44)
+    box(b, 0xff2b20, 0, 0.94, -0.99, 0.22, 0.085, 0.055)
+    // Front fender + chrome handlebars + grips + mirrors + twin round dials + headlamp
+    mesh(b, domeGeo, c, 0, 0.72, 0.82, 0.3, 0.22, 0.68)
+    cyl(b, dark, 0, 1.33, 0.58, 0.05, 0.88, 0.05).rotation.z = Math.PI / 2
+    for (let i of [-1, 1]) {
+      cyl(b, 0x12161d, i * 0.39, 1.33, 0.58, 0.075, 0.2, 0.075).rotation.z =
+        Math.PI / 2
+      cyl(b, chrome, i * 0.26, 1.4, 0.57, 0.025, 0.14, 0.025)
+      rounded(b, chrome, i * 0.31, 1.47, 0.56, 0.14, 0.08, 0.04)
+      cyl(b, dark, i * 0.08, 1.33, 0.72, 0.11, 0.07, 0.11).rotation.x = 0.75
+    }
+    cyl(b, chrome, 0, 1.18, 0.88, 0.27, 0.18, 0.27).rotation.x = Math.PI / 2
+    ball(b, 0xfff6cf, 0, 1.18, 0.97, 0.22, 0.22, 0.1)
+  } else {
+    // Sculpted Clearcoat Body Shell (Ambassador Taxi or Fastback Sedan!)
+    const shellMesh = new T.Mesh(
+      taxi ? taxiBodyGeo : sedanBodyGeo,
+      carPaintMat(c),
+    )
+    shellMesh.castShadow = true
+    shellMesh.receiveShadow = true
+    shellMesh.userData.noBatch = true
+    b.add(shellMesh)
+
+    // Lower dark chassis sill + recessed wheel-well shadows + sculpted fender arches
+    rounded(b, 0x111822, 0, 0.38, 0, 1.72, 0.16, 3.84)
+    for (let j of [-1, 1]) {
+      for (let i of [-1, 1]) {
+        // Dark wheel-well cavity + protruding sculpted fender flare
+        cyl(b, 0x0b1017, i * 0.86, 0.44, j * 1.32, 0.94, 0.24, 0.94).rotation.z =
+          Math.PI / 2
+        if (taxi) {
+          // Classic Ambassador rounded chrome headlamp bezel + amber turn pod
+          cyl(b, chrome, i * 0.65, 0.78, j * 2.04, 0.3, 0.16, 0.3).rotation.x =
+            Math.PI / 2
+          ball(
+            b,
+            j === 1 ? 0xfff6cf : 0xff3622,
+            i * 0.65,
+            0.78,
+            j * 2.1,
+            0.24,
+            0.24,
+            0.12,
+          )
+          if (j === 1) {
+            ball(b, 0xff981a, i * 0.76, 0.61, 2.04, 0.12, 0.1, 0.08)
+          }
+        } else {
+          // Modern sleek LED headlight & taillight clusters
+          rounded(
+            b,
+            j === 1 ? 0xe8fbff : 0xff2f28,
+            i * 0.62,
+            0.73,
+            j * 2.06,
+            0.44,
+            0.12,
+            0.1,
+          )
+        }
+      }
+    }
+
+    // Classic Kolkata Yellow Taxi royal-blue & white waist stripe
+    if (taxi) {
+      box(b, blue, 0, 0.84, 0, 1.88, 0.15, 3.88)
+      box(b, 0xf3f7fa, 0, 0.75, 0, 1.87, 0.035, 3.84)
+    } else {
+      box(b, 0x16212e, 0, 0.76, 0, 1.86, 0.055, 3.86)
+    }
+
+    // Recessed glossy dark-tinted glass windows (windshield, rear glass, side windows!)
+    const windowMat = new T.MeshPhysicalMaterial({
+      color: 0x112d3d,
+      roughness: 0.06,
+      metalness: 0.68,
+      clearcoat: 1,
+      transparent: true,
+      opacity: 0.78,
+    })
+    const frontGlass = new T.Mesh(new T.PlaneGeometry(1.48, 0.56), windowMat)
+    frontGlass.position.set(0, 1.35, taxi ? 0.96 : 0.93)
+    frontGlass.rotation.x = taxi ? -0.58 : -0.78
+    frontGlass.userData.noBatch = true
+    b.add(frontGlass)
+    const rearGlass = new T.Mesh(new T.PlaneGeometry(1.44, 0.56), windowMat)
+    rearGlass.position.set(0, 1.35, taxi ? -1.16 : -1.01)
+    rearGlass.rotation.x = taxi ? 0.54 : 0.76
+    rearGlass.rotation.y = Math.PI
+    rearGlass.userData.noBatch = true
+    b.add(rearGlass)
+    for (let side of [-1, 1]) {
+      const sideGlass = new T.Mesh(
+        new T.PlaneGeometry(taxi ? 1.56 : 1.36, 0.44),
+        windowMat,
+      )
+      sideGlass.position.set(side * 0.92, 1.32, -0.1)
+      sideGlass.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
+      sideGlass.userData.noBatch = true
+      b.add(sideGlass)
+      // Door B-pillar divider + chrome door handles + side mirrors
+      box(b, 0x101822, side * 0.925, 1.32, -0.1, 0.025, 0.46, 0.075)
+      rounded(b, c, side * 1.06, 1.14, 0.74, 0.2, 0.11, 0.14)
+      rounded(b, dark, side * 0.94, 1.12, 0.74, 0.16, 0.04, 0.045)
+      for (let dj of [-0.46, 0.36]) {
+        rounded(b, chrome, side * 0.93, 0.95, dj, 0.035, 0.04, 0.18)
+      }
+    }
+
+    // Chrome bumpers with rubber overriders + slatted front chrome radiator grille
+    for (let j of [-1, 1]) {
+      rounded(b, chrome, 0, 0.47, 2.13 * j, 1.88, 0.14, 0.17)
+      rounded(b, 0x151b24, 0, 0.47, 2.18 * j, 1.38, 0.07, 0.1)
+      for (let ov of [-0.52, 0.52]) {
+        rounded(b, chrome, ov, 0.5, 2.19 * j, 0.08, 0.2, 0.12)
+      }
+    }
+    rounded(b, 0x121b24, 0, 0.74, 2.08, 0.88, 0.32, 0.08)
+    for (let gi = -3; gi <= 3; gi++) {
+      box(b, chrome, gi * 0.11, 0.74, 2.12, 0.03, 0.26, 0.04)
+    }
+    box(b, chrome, 0, 0.74, 2.13, 0.84, 0.035, 0.035)
+
+    // Front & rear West Bengal Kolkata license plates
+    sign(
+      g,
+      taxi ? 'WB 04 • KOL' : 'WB 02 • EV',
+      0,
+      0.62,
+      -2.14,
+      0.66,
+      0.17,
+      taxi ? '#ffcc38' : '#f1f5f4',
+      '#0b1624',
+      128,
+    ).rotation.y = Math.PI
+    sign(
+      g,
+      taxi ? 'WB 04' : 'WB 02',
+      0,
+      0.56,
+      2.18,
+      0.52,
+      0.13,
+      taxi ? '#ffcc38' : '#f1f5f4',
+      '#0b1624',
+      128,
+    )
+
+    if (taxi) {
+      // Classic Kolkata Ambassador chrome roof carrier + illuminated TAXI topper
+      for (let i of [-1, 1]) box(b, dark, i * 0.6, 1.76, -0.1, 0.05, 0.075, 1.35)
+      for (let j of [-1, 0, 1])
+        box(b, chrome, 0, 1.77, j * 0.58 - 0.1, 1.26, 0.045, 0.045)
+      rounded(b, gold, 0, 1.79, 0.62, 0.54, 0.17, 0.22)
+      let label = sign(
+        g,
+        'TAXI • BOOK',
+        0,
+        2.52,
+        0.1,
+        1.8,
+        0.38,
+        '#ffbc24',
+        '#071629',
+        256,
+      )
+      label.name = 'BOOK'
+      label.rotation.y = Math.PI
+    }
+  }
+  batch(b)
+
+  let driver = human(g, false, taxi ? 0xf2f4f7 : 0xf89b56)
+  driver.scale.setScalar(0.72)
+  driver.position.set(bike ? 0 : 0.36, bike ? 0.48 : 0.22, bike ? -0.2 : 0.34)
+  driver.userData.sit()
+  g.userData = { type, wheels, driver, b, axis: 'x', dir: 1 }
+  return g
+}
+
+export const towers = [],
+  people = [],
+  traffic = [],
+  facades = [],
+  gates = [],
+  points = [],
+  parks = [],
+  foodShops = []
+
+let world
+const beaconLights = []
+const trafficSignalLights = []
+const fountainJets = []
+const riverBoats = []
+
+// Helper to create textured bark / botanical leaf meshes that batch cleanly into InstancedMesh per block!
+function natMesh(parent, geo, mat, x, y, z, sx, sy, sz, tintHex = 0xffffff, castShadow = true) {
+  const m = new T.Mesh(geo, mat)
+  m.position.set(x, y, z)
+  m.scale.set(sx, sy, sz)
+  m.castShadow = castShadow
+  m.receiveShadow = true
+  m.userData.batchMat = true
+  m.userData.noCastShadow = !castShadow
+  if (tintHex !== 0xffffff) m.userData.tint = new T.Color(tintHex)
+  parent.add(m)
+  return m
+}
+
+// Next-Gen Original-Style Natural Trees (bark-textured forked trunks + multi-layer botanical alpha-cutout leaf canopies + feathery Royal Palms!)
+function buildTree(parent, detail, tx, tz, variant) {
+  // Ornate Kolkata brick-and-plaster tree guard + rich dark soil bed
+  cyl(parent, 0xf2e4cc, tx, 0.26, tz, 2.05, 0.34, 2.05)
+  cyl(parent, 0xb83c2d, tx, 0.49, tz, 1.9, 0.18, 1.9)
+  cyl(parent, 0x3b2c22, tx, 0.56, tz, 1.68, 0.06, 1.68)
+
+  // Every 4th tree is a tall graceful Kolkata Royal Palm with ringed bark & 12 feathery pinnate fronds!
+  if (variant % 4 === 2) {
+    for (let seg = 0; seg < 7; seg++) {
+      const lean = Math.sin(seg * 0.22) * 0.38 * (variant % 2 ? 1 : -1)
+      const r = 0.48 - seg * 0.035
+      natMesh(
+        parent,
+        taperCyl,
+        palmBarkMat,
+        tx + lean,
+        0.84 + seg * 0.88,
+        tz,
+        r,
+        0.95,
+        r,
+      )
+    }
+    const topX = tx + Math.sin(6 * 0.22) * 0.38 * (variant % 2 ? 1 : -1)
+    const topY = 6.75
+    // Smooth emerald crownshaft + coconut cluster
+    cyl(parent, 0x2f7d44, topX, topY - 0.18, tz, 0.34, 0.78, 0.34)
+    for (let c = 0; c < 4; c++) {
+      const ca = c * 1.57 + variant
+      ball(detail, 0x5c7c2c, topX + Math.cos(ca) * 0.22, topY - 0.48, tz + Math.sin(ca) * 0.22, 0.22, 0.26, 0.22)
+    }
+    // 12 arching feathery alpha-cutout pinnate fronds in 2 lush tiers
+    for (let f = 0; f < 12; f++) {
+      const tier = f < 5 ? 1 : 0
+      const ang = ((f % (tier ? 5 : 7)) / (tier ? 5 : 7)) * Math.PI * 2 + tier * 0.45 + variant * 0.3
+      const frond = natMesh(
+        parent,
+        palmLeafGeo,
+        palmFrondMat,
+        topX,
+        topY + 0.14 + tier * 0.16,
+        tz,
+        tier ? 0.92 : 1.15,
+        1.0,
+        tier ? 0.88 : 1.12,
+        tier ? 0xeefce8 : 0xd5f0cf,
+        false,
+      )
+      frond.rotation.y = ang
+      frond.rotation.x = tier ? -0.45 : -0.05
+    }
+    shadow(detail, tx, 0.19, tz, 5.8, 5.8)
+    return
+  }
+
+  // Sculptural bark-textured hardwood trunk + flaring buttress roots + natural forked branches
+  natMesh(parent, taperCyl, barkMat, tx, 1.75, tz, 0.72, 3.2, 0.72)
+  for (let rt = 0; rt < 4; rt++) {
+    const ra = rt * 1.57 + variant * 0.4
+    const root = natMesh(
+      parent,
+      taperCyl,
+      barkMat,
+      tx + Math.sin(ra) * 0.34,
+      0.85,
+      tz + Math.cos(ra) * 0.34,
+      0.24,
+      0.95,
+      0.24,
+    )
+    root.rotation.z = -Math.sin(ra) * 0.48
+    root.rotation.x = Math.cos(ra) * 0.48
+  }
+  for (let br = 0; br < 5; br++) {
+    const a = (br / 5) * Math.PI * 2 + variant * 0.55
+    const bough = natMesh(
+      parent,
+      taperCyl,
+      barkMat,
+      tx + Math.sin(a) * 0.85,
+      3.55 + (br % 2) * 0.25,
+      tz + Math.cos(a) * 0.85,
+      0.3,
+      2.25,
+      0.3,
+    )
+    bough.rotation.z = -Math.sin(a) * 0.62
+    bough.rotation.x = Math.cos(a) * 0.62
+    // Secondary forked limb reaching outward into the crown
+    const sub = natMesh(
+      detail,
+      taperCyl,
+      barkMat,
+      tx + Math.sin(a + 0.35) * 1.65,
+      4.45 + (br % 2) * 0.3,
+      tz + Math.cos(a + 0.35) * 1.65,
+      0.16,
+      1.35,
+      0.16,
+      0xffffff,
+      false,
+    )
+    sub.rotation.z = -Math.sin(a + 0.35) * 0.82
+    sub.rotation.x = Math.cos(a + 0.35) * 0.82
+  }
+
+  // Lush natural multi-layered botanical leaf canopy (alpha-cutout leaf clusters!)
+  const gulmohar = variant % 5 === 0
+  const foliageMat = gulmohar ? gulmoharCardMat : leafCardMat
+  const tints = gulmohar
+    ? [0xffffff, 0xffeedd, 0xf2f7e8, 0xffe4d2, 0xe8f5e0]
+    : [0xffffff, 0xe6f8df, 0xcbe8c8, 0xf4ffd8, 0xd8f0d2]
+
+  // 9 overlapping 4-plane botanical leaf bouquets forming a rich natural spreading crown
+  const crownNodes = [
+    [0, 5.75, 0, 2.25],
+    [1.45, 4.95, 0.55, 1.88],
+    [-1.4, 5.0, 0.7, 1.85],
+    [0.5, 5.05, -1.5, 1.82],
+    [-0.95, 4.85, -1.25, 1.8],
+    [0.95, 4.55, 1.45, 1.72],
+    [-1.55, 4.45, -0.35, 1.68],
+    [1.55, 4.45, -0.65, 1.68],
+    [0.0, 4.55, 1.55, 1.72],
+  ]
+  for (let k = 0; k < crownNodes.length; k++) {
+    const [ox, oy, oz, sc] = crownNodes[k]
+    const rot = variant * 1.1 + k * 0.72
+    const cx = ox * Math.cos(rot * 0.3) - oz * Math.sin(rot * 0.3)
+    const cz = ox * Math.sin(rot * 0.3) + oz * Math.cos(rot * 0.3)
+    const bq = natMesh(
+      parent,
+      bouquetGeo,
+      foliageMat,
+      tx + cx,
+      oy + (k % 3) * 0.14,
+      tz + cz,
+      sc,
+      sc * 0.86,
+      sc,
+      tints[k % tints.length],
+      k < 4,
+    )
+    bq.rotation.set((k % 3 - 1) * 0.14, rot, (k % 2 - 0.5) * 0.12)
+  }
+
+  shadow(detail, tx, 0.19, tz, 6.8, 6.8)
+  for (let k = 0; k < 8; k++) {
+    const a = k * 0.785
+    cyl(
+      detail,
+      0x16242b,
+      tx + Math.sin(a) * 0.72,
+      1.04,
+      tz + Math.cos(a) * 0.72,
+      0.045,
+      1.05,
+      0.045,
+    )
+  }
+}
+
+function buildParkBlock(f, detail, x, z, idx) {
+  parks.push({ x, z })
+  // Lush green Maidan park lawn inside stone curb walls
+  const lawn = box(f, 0x2e7542, 0, 0.21, 0, 21, 0.12, 21)
+  lawn.material = new T.MeshStandardMaterial({ map: grassTex, roughness: 0.92 })
+  lawn.userData.noBatch = true
+  // Cross stone park paths
+  box(f, 0xd8cdb8, 0, 0.25, 0, 21.2, 0.08, 3.0)
+  box(f, 0xd8cdb8, 0, 0.25, 0, 3.0, 0.08, 21.2)
+  // Central marble plaza & animated sparkling fountain
+  cyl(f, 0xeee5d5, 0, 0.32, 0, 7.6, 0.18, 7.6)
+  cyl(f, 0xf2ebde, 0, 0.65, 0, 5.2, 0.7, 5.2)
+  cyl(f, 0x2cb7d4, 0, 0.85, 0, 4.4, 0.35, 4.4)
+  cyl(f, 0xf5efe4, 0, 1.45, 0, 1.3, 1.5, 1.3)
+  cyl(f, 0xeee6d6, 0, 2.2, 0, 2.4, 0.25, 2.4)
+  const jet = cyl(f, 0x9cf8ff, 0, 2.95, 0, 0.42, 1.4, 0.42)
+  jet.material = new T.MeshBasicMaterial({
+    color: 0x9ef8ff,
+    transparent: true,
+    opacity: 0.72,
+  })
+  jet.userData.noBatch = true
+  fountainJets.push({ jet, offset: idx * 1.1 })
+  glow(detail, 0, 3.2, 0, 4.5, 0x7ef7ff)
+  // Park benches + flowering corner hedges
+  for (let side of [-1, 1]) {
+    box(detail, 0x6f442c, side * 5.2, 0.62, 5.2, 2.2, 0.12, 0.65)
+    box(detail, 0x6f442c, side * 5.2, 0.98, 5.45, 2.2, 0.52, 0.1)
+    for (let leg of [-0.9, 0.9])
+      box(detail, 0x16222c, side * 5.2 + leg, 0.4, 5.2, 0.1, 0.45, 0.6)
+  }
+  // White marble Victoria-style gazebo pavilion on alternating parks
+  if (idx % 2 === 0) {
+    cyl(f, 0xf7f2e8, 0, 3.9, 0, 4.2, 0.28, 4.2)
+    mesh(f, domeGeo, 0xfaf6ee, 0, 4.0, 0, 4.0, 2.5, 4.0)
+    cyl(f, gold, 0, 5.45, 0, 0.16, 0.7, 0.16)
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2
+      cyl(f, 0xf5eee2, Math.cos(a) * 1.75, 2.15, Math.sin(a) * 1.75, 0.24, 3.5, 0.24)
+    }
+  }
+}
+
+function buildKolkataLandmarks(streets) {
+  // Waterfront stone promenade seawall + warm embankment bollards
+  for (let a = 0; a < 120; a++) {
+    let r = (a * Math.PI) / 60
+    let sx = Math.sin(r) * 249.5,
+      sz = Math.cos(r) * 249.5
+    let wall = box(streets, 0xb8967d, sx, 1.5, sz, 13.4, 3.0, 1.2)
+    wall.rotation.y = r
+    let cap = box(streets, 0xf0e2cc, sx, 3.15, sz, 13.5, 0.34, 1.45)
+    cap.rotation.y = r
+  }
+  // Grand Howrah-style cantilevered steel bridge across the western Hooghly River
+  const bridge = group(city, -320, 0, -20)
+  for (let side of [-1, 1]) {
+    const z = side * 125
+    for (let leg of [-1, 1]) {
+      box(bridge, 0x9cb4c2, leg * 16, 46, z, 4.6, 92, 4.6)
+    }
+    box(bridge, 0x8ea6b5, 0, 86, z, 36, 5, 5)
+    box(bridge, 0x8ea6b5, 0, 58, z, 34, 4, 4)
+    box(bridge, 0x8ea6b5, 0, 28, z, 36, 4.5, 4.5)
+    glow(bridge, 0, 94, z, 16, 0xff4238)
+  }
+  box(bridge, 0x5c7280, 0, 18, 0, 28, 3.5, 440)
+  for (let i = -8; i <= 8; i++) {
+    const z = i * 22
+    const h = 24 + Math.cos((i / 8) * Math.PI * 0.5) * 56
+    for (let leg of [-1, 1]) {
+      box(bridge, 0x92aab8, leg * 15, 18 + h / 2, z, 1.8, h, 1.8)
+    }
+  }
+  batch(bridge, false)
+
+  // Traditional wooden Hooghly river boats gently bobbing outside the seawall
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2 + 0.3
+    const rad = 282 + (i % 3) * 28
+    const boat = group(city, Math.cos(ang) * rad, -1.2, Math.sin(ang) * rad)
+    boat.rotation.y = ang + Math.PI / 2
+    rounded(boat, 0x704129, 0, 0.3, 0, 2.4, 0.9, 8.2)
+    rounded(boat, 0xe8d5b5, 0, 1.15, -0.4, 2.0, 1.1, 3.8)
+    glow(boat, 0, 1.5, 3.4, 2.8, 0xffcc6b)
+    batch(boat, false)
+    boat.userData = { baseY: -1.2, offset: i * 0.85, ang, rad }
+    riverBoats.push(boat)
+  }
+}
+
+export async function init() {
+  // Yield one paint cycle so the animated splash screen renders smoothly first
+  await new Promise((r) => setTimeout(r, 40))
+  buildEnvironment()
+  await R.init()
+  world = new R.World({ x: 0, y: 0, z: 0 })
+  let streets = group(city)
+
+  let asphalt = new T.Mesh(
+    new T.CircleGeometry(252, 160),
+    new T.MeshStandardMaterial({
+      map: road,
+      bumpMap: roadBump,
+      bumpScale: 0.08,
+      roughness: 0.84,
+      metalness: 0.06,
+    }),
+  )
+  asphalt.rotation.x = -Math.PI / 2
+  asphalt.receiveShadow = true
+  city.add(asphalt)
+
+  buildKolkataLandmarks(streets)
+
+  for (let i = -6; i <= 6; i++)
+    for (let j = -6; j <= 6; j++)
+      if (Math.hypot(i, j) < 6.61) points.push([i * 36, j * 36])
+  points.sort((a, b) => Math.hypot(...a) - Math.hypot(...b))
+
+  let priority = [
+    'C',
+    'Ca',
+    'H',
+    'O',
+    'Na',
+    'Cl',
+    'Fe',
+    'Cu',
+    'Mg',
+    'Ag',
+    'Zn',
+    'N',
+  ]
+  let rows = [...db].sort(
+    (a, b) =>
+      (priority.indexOf(a.symbol) + 1 || 99) -
+        (priority.indexOf(b.symbol) + 1 || 99) ||
+      ((a.atomicNumber * 53) % 119) - ((b.atomicNumber * 53) % 119),
+  )
+
+  const pavingMat = new T.MeshStandardMaterial({
+    map: paving,
+    bumpMap: pavingBump,
+    bumpScale: 0.06,
+    roughness: 0.82,
+  })
+
+  for (let [i, [x, z]] of points.entries()) {
+    let d = rows[i],
+      s = d?.symbol,
+      gas = d?.groupBlock === 'noble gas',
+      hot = ['alkali metal', 'halogen'].includes(d?.groupBlock),
+      metal = d?.groupBlock?.includes('metal') && !hot,
+      isPark = !d && i % 2 === 0
+    let n = d
+      ? gas
+        ? 5 + (i % 6)
+        : hot
+          ? 40 + (i % 61)
+          : 10 + (i % 16)
+      : 4 + (i % 4)
+    let f = group(city, x, 0, z),
+      detail = group(city, x, 0, z),
+      lod = group(city, x, 0, z)
+    facades.push({ x, z, detail, f, lod })
+
+    // Raised textured sandstone sidewalk slab + Kolkata red/cream curbs
+    let slab = box(streets, 0xa7a298, x, 0.088, z, 25, 0.176, 25)
+    slab.material = pavingMat
+    slab.castShadow = false
+    slab.receiveShadow = true
+    if (!isPark) shadow(detail, 0, 0.19, 6.2, 23.5, 13.5)
+
+    for (let k = -6; k <= 6; k++)
+      for (let j of [-1, 1]) {
+        let c = k % 2 ? 0xc24335 : 0xf4e8d4
+        box(streets, c, x + 1.91 * k, 0.13, z + j * 12.49, 1.91, 0.26, 0.16)
+        box(streets, c, x + j * 12.49, 0.13, z + 1.91 * k, 0.16, 0.26, 1.91)
+      }
+
+    // Crisp road center dashes + dual zebra crossings
+    for (let k = -2; k <= 2; k++) {
+      box(streets, 0xffc642, x + k * 5.2, 0.015, z + 18, 2.8, 0.02, 0.14)
+      box(streets, 0xffc642, x + 18, 0.015, z + k * 5.2, 0.14, 0.02, 2.8)
+    }
+    for (let k = -4; k <= 4; k++) {
+      box(streets, 0xf2f4f7, x + k * 1.1, 0.016, z + 13.9, 0.54, 0.022, 2.25)
+      if (i % 2 === 0)
+        box(streets, 0xf2f4f7, x + 13.9, 0.016, z + k * 1.1, 2.25, 0.022, 0.54)
+    }
+
+    // Kolkata tram tracks, sleepers & overhead catenary arch along central boulevard
+    if (z === 0) {
+      for (let k of [-1, 1]) {
+        box(streets, 0xb8ccd8, x, 0.026, 18 + k * 0.76, 36, 0.036, 0.12)
+      }
+      for (let t = -16; t <= 16; t += 4) {
+        box(streets, 0x464f5a, x + t, 0.014, 18, 0.35, 0.02, 2.0)
+      }
+      if (Math.abs(x) <= 144) {
+        cyl(streets, 0x1d2b36, x + 12.2, 3.8, 12.7, 0.15, 7.6, 0.15)
+        box(streets, 0x1d2b36, x + 12.2, 7.45, 16.0, 0.12, 0.12, 6.8)
+        box(streets, 0x3b5364, x, 7.35, 18.0, 36, 0.04, 0.04)
+      }
+    }
+
+    // Animated traffic lights at central intersections
+    if (Math.abs(x) <= 108 && Math.abs(z) <= 108 && i % 3 === 0) {
+      cyl(detail, 0x1d2935, 11.7, 2.35, 11.7, 0.14, 4.7, 0.14)
+      box(detail, 0x18222d, 11.7, 4.5, 12.15, 0.36, 0.96, 0.32)
+      const lamp = box(detail, 0x2cff82, 11.7, 4.24, 12.33, 0.2, 0.2, 0.04)
+      lamp.material = new T.MeshBasicMaterial({ color: 0x2cff82 })
+      lamp.userData.noBatch = true
+      trafficSignalLights.push({ lamp, phaseOffset: i * 1.7 })
+      box(detail, 0x3b1818, 11.7, 4.74, 12.33, 0.2, 0.2, 0.04)
+      box(detail, 0x3b3112, 11.7, 4.49, 12.33, 0.2, 0.2, 0.04)
+    }
+
+    if (isPark) {
+      buildParkBlock(f, detail, x, z, i)
+      // Central fountain collider keeps physics identical to buildings
+      world.createCollider(R.ColliderDesc.cuboid(3.4, 2, 3.4).setTranslation(x, 2, z))
+    } else {
+      let accent = !d
+        ? 0xcf723c
+        : gas
+          ? 0x29ecff
+          : hot
+            ? 0xff8a3d
+            : metal
+              ? 0x5be8c8
+              : 0x62b4ff
+      let col = d ? [0x214e68, 0x245c67, 0x3b4866, 0x3d6172][i % 4] : 0xcb773c
+      const style = !d
+        ? 'heritage'
+        : gas
+          ? 'cylinder'
+          : hot
+            ? 'industrial'
+            : 'glass'
+
+      facade(lod, i, n, !d, false, style)
+      facade(f, i, n, !d, true, style)
+
+      if (d) {
+        let frame = 0x183044
+        for (let side of [-1, 1]) {
+          for (let a = 0; a < 13; a++)
+            box(
+              detail,
+              frame,
+              side * (2.65 + a * 0.57),
+              0.91,
+              7.91,
+              0.058,
+              1.54,
+              0.09,
+            )
+          for (let y of [0.46, 1.63])
+            box(detail, steel, side * 6.05, y, 7.93, 7, 0.062, 0.12)
+          box(detail, 0xf2e4cc, side * 2.52, 1.66, 7.9, 0.44, 3.05, 0.5)
+          box(detail, 0xc79246, side * 2.52, 3.2, 7.9, 0.56, 0.16, 0.56)
+        }
+        // Panoramic glass lift column
+        let cabin = box(f, 0x69d8f4, -5, n * 1.7, 8.7, 2.34, n * 3.4, 0.38)
+        cabin.material = new T.MeshStandardMaterial({
+          color: 0x90ebff,
+          opacity: 0.44,
+          transparent: true,
+          roughness: 0.08,
+          metalness: 0.55,
+        })
+        for (let j of [-1, 1])
+          box(f, chrome, -5 + j * 1.2, n * 1.7, 8.78, 0.11, n * 3.4, 0.14)
+        for (let j = 0; j < Math.min(n, 14); j++)
+          box(detail, steel, -5, j * 3.4, 8.92, 2.54, 0.13, 0.14)
+        glow(detail, 0, 4.41, 8.2, 9.2, accent)
+
+        if (gas) {
+          // Noble gas dome observatory crown + luminous horizontal rings
+          mesh(f, domeGeo, 0x67e8f9, 0, n * 3.4 + 0.2, 0, 11.5, 6.2, 11.5)
+          cyl(f, accent, 0, n * 3.4 + 0.15, 0, 16.4, 0.34, 16.4)
+        } else {
+          // Stepped architectural crown + mechanical penthouse + glowing neon trim + AC units
+          for (let k = 0; k < n; k++) {
+            if (k % 2 === 0 || k === n - 1)
+              box(f, k % 4 ? steel : cream, 0, 3.4 * (k + 1), 0, 16.55, 0.3, 15.55)
+          }
+          for (let j of [-4, -2, 0, 2, 4])
+            box(f, 0x6f8799, j * 1.98, n * 1.7, 0, 0.19, n * 3.4, 15.46)
+          for (let j of [-1, 1])
+            for (let k of [-2, 0, 2])
+              box(f, steel, j * 8.04, n * 1.7, k * 3.2, 0.32, n * 3.4, 0.24)
+          box(f, steel, 0, n * 3.4 + 1.15, 0, 11.4, 2.3, 10.4)
+          box(f, col, 0, n * 3.4 + 2.6, 0, 7.2, 1.3, 7.2)
+          box(f, accent, 0, n * 3.4 + 0.2, 0, 16.8, 0.3, 15.8)
+          if (hot) {
+            // Dual industrial stacks for reactive alkali/halogen towers
+            for (let sx of [-3.6, 3.6])
+              cyl(f, 0x455361, sx, n * 3.4 + 3.8, -2.5, 1.3, 4.2, 1.3)
+          }
+          if (n >= 14) {
+            const spireH = Math.min(19, 6 + n * 0.2)
+            cyl(f, chrome, 0, n * 3.4 + 3.2 + spireH / 2, 0, 0.22, spireH, 0.22)
+            if (i < 34) {
+              const tip = glow(f, 0, n * 3.4 + 3.3 + spireH, 0, 4.4, 0xff3b30)
+              beaconLights.push({ tip, offset: i * 0.9 })
+            }
+          }
+        }
+        box(f, 0x296078, -5, n * 1.7, 7.92, 2.34, n * 3.4, 1.24)
+      } else {
+        // Heritage Kolkata mansion cornice, clay roof parapet & terracotta water tank
+        box(f, 0xf2dec0, 0, n * 3.4 + 0.35, 0, 16.8, 0.65, 15.8)
+        box(f, 0xb8563c, 0, n * 3.4 + 0.95, 0, 16.4, 0.55, 15.4)
+        cyl(f, 0x22303c, 4.2, n * 3.4 + 2.1, -3.5, 2.2, 2.0, 2.2)
+        for (let side of [-1, 1]) {
+          box(f, 0xf2dec0, side * 7.9, n * 1.7, 7.55, 0.5, n * 3.4, 0.4)
+          box(f, 0xf2dec0, side * 7.9, n * 1.7, -7.55, 0.5, n * 3.4, 0.4)
+        }
+      }
+
+      // Entrance canopy with recessed warm soffit
+      box(f, cream, 0, 3.36, 8.05, 7.2, 0.34, 2.65)
+      box(f, 0x1e364a, 0, 3.18, 8.05, 6.8, 0.08, 2.4)
+      world.createCollider(
+        R.ColliderDesc.cuboid(8, 2, 7.5).setTranslation(x, 2, z),
+      )
+    }
+
+    for (let j of [-1, 1])
+      world.createCollider(
+        R.ColliderDesc.cuboid(0.75, 2, 0.75).setTranslation(
+          x + 10.6 * j,
+          2,
+          z + 10,
+        ),
+      )
+    if (i < shops.length)
+      world.createCollider(
+        R.ColliderDesc.cuboid(1.8, 1.1, 1.05).setTranslation(x + 6, 1, z + 9),
+      )
+
+    if (d) {
+      let items = [
+        ...new Set([
+          s,
+          ...cases
+            .flatMap((r) => [
+              r[3] === s ? r[4] : null,
+              r[5] === s ? r[6] : null,
+            ])
+            .filter(Boolean),
+          ...(extra[s] || []),
+        ]),
+      ]
+      let t = { ...d, x, z, n, items, i, gas }
+      towers.push(t)
+      sign(
+        detail,
+        '[' + s + ']  ' + d.name.toUpperCase(),
+        0,
+        4.46,
+        8.0,
+        7.6,
+        1.65,
+        '#071b2d',
+        hot ? '#ffae66' : gas ? '#6ef7ff' : '#69ffe2',
+        512,
+      )
+      let gate = [-1, 1].map((j) => {
+        const door = box(detail, 0x12384e, j * 0.89, 1.63, 7.83, 1.72, 2.96, 0.14)
+        door.material = new T.MeshPhysicalMaterial({
+          color: 0x16445c,
+          emissive: 0x0a2b3d,
+          emissiveIntensity: 0.45,
+          roughness: 0.12,
+          metalness: 0.55,
+          clearcoat: 0.85,
+        })
+        door.userData.noBatch = true
+        return door
+      })
+      gates.push(gate)
+      box(detail, 0x16263b, 2.19, 1.57, 8.13, 0.44, 0.74, 0.22)
+      sign(
+        detail,
+        '1 2 3|4 5 6|7 8 9|• 0 ✓',
+        2.19,
+        1.57,
+        8.26,
+        0.4,
+        0.65,
+        '#071a2b',
+        '#69ffe2',
+        128,
+      )
+      for (let side of [-1, 1]) {
+        box(detail, chrome, side * 1.95, 1.58, 7.92, 0.1, 2.86, 0.16)
+        glow(detail, side * 1.95, 2.98, 8.18, 0.95, 0xffbe54)
+      }
+      sign(
+        detail,
+        'ATOMIC ARCHIVE   /   ' + s + '   •   ' + n + ' LEVELS',
+        0,
+        3.12,
+        9.34,
+        5.9,
+        0.42,
+        '#0f2437',
+        '#ffde9e',
+      )
+    }
+
+    if (i < shops.length) {
+      const isFood = i < 35
+      let c = isFood
+        ? i < 10
+          ? 0xa82e24
+          : i < 27
+            ? 0x1d5f69
+            : 0xc95a22
+        : 0x1d6682
+      // Detailed Kolkata roadside restaurant / café kiosk with warm counter, glass showcase & seating!
+      box(detail, 0xf2e4cc, 6, 1.58, 8.2, 4.1, 2.85, 0.36)
+      box(detail, c, 6, 0.88, 9.0, 4.0, 1.4, 1.75)
+      box(detail, 0xf5e3c4, 6, 1.56, 9.85, 4.15, 0.14, 0.62)
+      // Translucent glass food showcase with glowing display trays, brass biryani handis & tea kettle
+      if (isFood) {
+        foodShops.push({ i, name: shops[i], x: x + 6, z: z + 10.5, tx: x, tz: z })
+        const caseGlass = box(detail, 0xbef5ff, 6, 1.88, 9.55, 2.6, 0.52, 0.54)
+        caseGlass.material = new T.MeshStandardMaterial({
+          color: 0xd8f8ff,
+          roughness: 0.1,
+          metalness: 0.3,
+          transparent: true,
+          opacity: 0.34,
+        })
+        caseGlass.userData.noBatch = true
+        // Warm brass Biryani handis, sweet platters & chai kettle inside counter
+        cyl(detail, 0xe8a830, 5.15, 1.78, 9.55, 0.46, 0.36, 0.46)
+        ball(detail, 0xd43a24, 5.15, 1.98, 9.55, 0.42, 0.16, 0.42)
+        for (let k = 0; k < 4; k++) {
+          box(detail, k % 2 ? 0xf6c95e : 0xe87b48, 5.8 + k * 0.44, 1.7, 9.56, 0.34, 0.14, 0.34)
+        }
+        cyl(detail, chrome, 7.6, 1.78, 9.45, 0.26, 0.34, 0.26)
+        // Sidewalk outdoor café bistro table + 2 chairs with backrests + wooden menu chalkboard easel!
+        cyl(detail, 0x5c3624, 9.15, 0.88, 9.65, 0.88, 0.08, 0.88)
+        cyl(detail, 0x16222c, 9.15, 0.46, 9.65, 0.1, 0.78, 0.1)
+        cyl(detail, 0x16222c, 9.15, 0.12, 9.65, 0.48, 0.06, 0.48)
+        for (let st of [-0.62, 0.62]) {
+          cyl(detail, 0x8c5132, 9.15 + st, 0.56, 9.65, 0.34, 0.07, 0.34)
+          cyl(detail, 0x16222c, 9.15 + st, 0.3, 9.65, 0.07, 0.48, 0.07)
+          rounded(detail, 0x734026, 9.15 + st * 1.24, 0.82, 9.65, 0.06, 0.42, 0.32)
+        }
+        // Standing sidewalk A-frame chalkboard menu easel beside counter
+        const easel = rounded(detail, 0x543220, 3.65, 0.72, 10.1, 0.56, 0.92, 0.12)
+        easel.rotation.x = -0.18
+        sign(detail, 'TODAY’S|MENU|★', 3.65, 0.74, 10.19, 0.46, 0.74, '#13241f', '#ffde8a', 128).rotation.x = -0.18
+        // Friendly 3D shopkeeper standing clearly visible behind the serving counter
+        if (i < 22) {
+          const vendor = human(detail, false, i % 2 ? 0xf3e4c6 : 0xffb84d)
+          vendor.position.set(6, 0.52, 9.05)
+          vendor.scale.setScalar(0.92)
+          vendor.userData.noBatch = true
+        }
+        // Bright glowing OPEN • MENU badge below main signboard
+        sign(
+          detail,
+          '🍽  OPEN  •  MENU CARD',
+          6,
+          1.22,
+          10.18,
+          2.25,
+          0.32,
+          '#0d281f',
+          '#69ffe2',
+          256,
+        )
+      }
+      // Raised sloped striped canopy awning + warm hanging cafe bulbs + bold restaurant signboard
+      box(detail, cream, 6, 3.06, 9.1, 4.4, 0.16, 2.95)
+      sign(
+        detail,
+        shops[i],
+        6,
+        2.74,
+        10.58,
+        4.35,
+        0.64,
+        isFood ? (i < 10 ? '#781d16' : '#124652') : '#113c52',
+        '#fff2c4',
+        512,
+      )
+      for (let j = 0; j < 12; j++)
+        box(
+          detail,
+          j % 2 ? cream : c,
+          3.95 + j * 0.365,
+          3.16,
+          9.35,
+          0.365,
+          0.09,
+          3.05,
+        ).rotation.x = 0.16
+      for (let j of [-1, 1]) {
+        cyl(detail, chrome, 6 + j * 1.92, 2.32, 9.75, 0.065, 1.55, 0.065)
+        ball(detail, 0xffe49c, 6 + j * 1.15, 2.86, 10.1, 0.16, 0.18, 0.16)
+      }
+      glow(detail, 6, 2.55, 10.15, 4.2, isFood ? 0xffc660 : 0x76e0ff)
+      // Solid static collider around the shop kiosk so nobody clips into the counter!
+      world.createCollider(
+        R.ColliderDesc.cuboid(2.15, 1.6, 1.05).setTranslation(x + 6, 1.6, z + 9.0),
+      )
+    }
+
+    for (let j of [-1, 1]) {
+      buildTree(f, detail, 10.6 * j, 10, i + (j > 0 ? 1 : 0))
+      // Solid tree planter collider so nobody walks through tree trunks!
+      world.createCollider(
+        R.ColliderDesc.cuboid(0.95, 1.8, 0.95).setTranslation(x + 10.6 * j, 1.8, z + 10),
+      )
+    }
+
+    // Vintage Kolkata cast-iron double-lantern streetlamp
+    cyl(f, 0x16242b, -8, 2.65, 11.7, 0.14, 5.3, 0.14)
+    cyl(f, 0x1e323c, -8, 0.55, 11.7, 0.3, 1.1, 0.3)
+    box(f, 0x16242b, -8, 5.15, 11.7, 1.05, 0.08, 0.08)
+    for (let arm of [-0.46, 0.46]) {
+      ball(f, 0xffe09a, -8 + arm, 5.32, 11.7, 0.38, 0.44, 0.38)
+    }
+    glow(detail, -8, 5.32, 11.7, 5.2, 0xffbc54)
+
+    if (d) gates[i].forEach((m) => detail.remove(m))
+    batch(detail, false)
+    if (d) detail.add(...gates[i])
+    batch(f, true)
+
+    if (i < 42) {
+      let npc = human(
+        city,
+        false,
+        [0xca4541, 0xffc563, 0x009899, 0xcad3e5, 0x5c72b8, 0xd87b3e][i % 6],
+      )
+      people.push({ npc, x, z, i })
+    }
+  }
+
+  batch(streets, false)
+  world.step()
+
+  for (let i = 0; i < 36; i++) {
+    let type = ['Taxi', 'Bike', 'Car', 'Taxi', 'Car', 'Bike'][i % 6]
+    let m = car(city, type)
+    if (i === 0) {
+      m.position.set(-3, 0, 16)
+      m.userData.axis = 'x'
+      m.userData.dir = -1
+    } else if (i === 1) {
+      m.position.set(4, 0, 20)
+      m.userData.axis = 'x'
+      m.userData.dir = 1
+    } else if (i < 22) {
+      const dir = i % 2 ? 1 : -1
+      const laneZ = 18 + 36 * (((i + 3) % 7) - 3) + (dir > 0 ? 2.2 : -2.2)
+      const startX = ((i * 71) % 340) - 170
+      m.position.set(startX, 0, laneZ)
+      m.userData.axis = 'x'
+      m.userData.dir = dir
+    } else {
+      const dir = i % 2 ? 1 : -1
+      const laneX = 18 + 36 * (((i - 22) % 7) - 3) + (dir > 0 ? -2.2 : 2.2)
+      const startZ = ((i * 67) % 340) - 170
+      m.position.set(laneX, 0, startZ)
+      m.userData.axis = 'z'
+      m.userData.dir = dir
+    }
+    traffic.push(m)
+  }
+}
+
+const cuboids = new Map()
+export function allowed(x, z, r) {
+  let shape = cuboids.get(r)
+  if (!shape) {
+    shape = new R.Cuboid(r, 1, r)
+    cuboids.set(r, shape)
+  }
+  return (
+    Math.hypot(x, z) < 247 - r &&
+    !world.intersectionWithShape(
+      { x, y: 1, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      shape,
+    )
+  )
+}
+
+const shell = group(room)
+const labFloorMesh = box(shell, 0x3b5468, 0, -0.1, 0, 14, 0.2, 14)
+labFloorMesh.material = new T.MeshStandardMaterial({
+  map: labFloor,
+  roughness: 0.28,
+  metalness: 0.28,
+})
+box(shell, 0x101d2c, 0, 5.2, 0, 14, 0.3, 14)
+for (let lx of [-3.4, 0, 3.4]) {
+  for (let lz of [-3.2, 2.2]) {
+    box(shell, 0x9cfdf4, lx, 5.02, lz, 2.2, 0.05, 1.0)
+  }
+}
+
+export const posters = []
+for (let i = 0; i < 4; i++) {
+  let p = group(shell)
+  p.rotation.y = (i * Math.PI) / 2
+  box(p, 0x1e384e, 0, 2.5, -7, 14, 5, 0.3)
+  box(p, 0x2df0e5, 0, 4.72, -6.75, 14, 0.08, 0.12)
+  box(p, 0x2df0e5, 0, 0.56, -6.78, 14, 0.04, 0.08)
+  box(p, steel, 0, 0.26, -6.8, 14, 0.46, 0.16)
+  box(p, 0x132434, -6.7, 2.5, -6.7, 0.5, 5, 0.5)
+  let m = sign(
+    p,
+    'LAB',
+    i === 0 || i === 2 ? -3.5 : 0,
+    2.74,
+    -6.76,
+    i % 2 ? 9 : 5,
+    2.7,
+    '#081e33',
+    '#6effe4',
+    512,
+  )
+  posters.push(m)
+  if (!(i % 2)) {
+    box(p, steel, 2, 1.94, -6.69, 3.35, 3.9, 0.32)
+    box(p, dark, 2, 1.9, -6.48, 0.09, 3.8, 0.06)
+    sign(p, i ? 'STREET' : 'LIFT', 2, 4.18, -6.58, 3, 0.62, '#082035', '#70ffe6', 256)
+  }
+}
+cyl(shell, 0x142231, 0, 0.59, -2, 1.92, 1.18, 1.92)
+cyl(shell, 0x2de8dc, 0, 1.2, -2, 2.04, 0.09, 2.04)
+cyl(shell, 0x2de8dc, 0, 0.06, -2, 2.25, 0.06, 2.25)
+batch(shell, false)
+
+const labHalo = new T.Mesh(
+  new T.TorusGeometry(1.16, 0.024, 8, 42),
+  new T.MeshBasicMaterial({ color: 0x45fff0, transparent: true, opacity: 0.62 }),
+)
+labHalo.rotation.x = Math.PI / 2
+labHalo.position.set(0, 1.32, -2)
+const labHalo2 = new T.Mesh(
+  new T.TorusGeometry(0.92, 0.016, 8, 36),
+  new T.MeshBasicMaterial({ color: 0xffcc58, transparent: true, opacity: 0.55 }),
+)
+labHalo2.rotation.x = Math.PI / 2
+labHalo2.position.set(0, 1.56, -2)
+room.add(labHalo, labHalo2)
+
+export const jar = group(room, 0, 1.25, -2),
+  fluid = cyl(jar, 0x1bafcc, 0, 0.39, 0, 0.76, 0.75, 0.76)
+fluid.material = fluid.material.clone()
+for (let [y, r, h] of [
+  [0.52, 0.86, 1],
+  [1.16, 0.41, 0.42],
+]) {
+  let m = cyl(jar, 0xb1edff, 0, y, 0, r, h, r)
+  m.material = new T.MeshPhysicalMaterial({
+    color: 0xc3ecff,
+    transparent: true,
+    opacity: 0.29,
+    roughness: 0.06,
+  })
+}
+cyl(jar, gold, 0, 1.39, 0, 0.52, 0.17, 0.52)
+export const tag = sign(
+  jar,
+  '',
+  0,
+  0.54,
+  0.445,
+  0.77,
+  0.35,
+  '#f2efdb',
+  '#0a273a',
+  256,
+)
+
+// Sleek translucent holographic waypoint marker (ground ring + soft vertical beam + spinning floating diamond!)
+export const beacon = group(city)
+const beaconRay = new T.Mesh(
+  new T.CylinderGeometry(0.24, 0.42, 34, 16, 1, true),
+  new T.MeshBasicMaterial({
+    color: 0x58ffdc,
+    transparent: true,
+    opacity: 0.14,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  }),
+)
+beaconRay.position.y = 17
+const beaconRing = new T.Mesh(
+  new T.TorusGeometry(0.96, 0.042, 8, 36),
+  new T.MeshBasicMaterial({
+    color: 0x58ffdc,
+    transparent: true,
+    opacity: 0.72,
+    blending: T.AdditiveBlending,
+  }),
+)
+beaconRing.rotation.x = Math.PI / 2
+beaconRing.position.y = 0.08
+const beaconRingInner = new T.Mesh(
+  new T.TorusGeometry(0.62, 0.026, 8, 32),
+  new T.MeshBasicMaterial({
+    color: 0xffcf5a,
+    transparent: true,
+    opacity: 0.65,
+    blending: T.AdditiveBlending,
+  }),
+)
+beaconRingInner.rotation.x = Math.PI / 2
+beaconRingInner.position.y = 0.12
+const beaconDiamond = new T.Mesh(
+  new T.OctahedronGeometry(0.32, 0),
+  new T.MeshBasicMaterial({
+    color: 0x69ffe2,
+    transparent: true,
+    opacity: 0.85,
+  }),
+)
+beaconDiamond.position.y = 2.65
+beacon.add(beaconRay, beaconRing, beaconRingInner, beaconDiamond)
+
+export const aerial = new T.OrthographicCamera(-270, 270, 270, -270, 0.1, 1800)
+aerial.position.set(0, 860, 0)
+aerial.up.set(0, 0, -1)
+aerial.lookAt(0, 0, 0)
+export function overhead() {
+  const a = cam.aspect
+  aerial.left = -280 * Math.max(1, a)
+  aerial.right = -aerial.left
+  aerial.top = 280 / Math.min(1, a)
+  aerial.bottom = -aerial.top
+  aerial.updateProjectionMatrix()
+  return aerial
+}
+
+const bottle = group(jar),
+  solids = group(jar),
+  gasJar = group(jar),
+  rack = group(jar)
+for (let o of [...jar.children]) if (o !== tag && o.isMesh) bottle.add(o)
+
+function glassBody(parent, x, y, r, h) {
+  let m = cyl(parent, 0x99eeff, x, y, 0, r, h, r)
+  m.material = new T.MeshPhysicalMaterial({
+    color: 0xa4e2ff,
+    roughness: 0.1,
+    transparent: true,
+    opacity: 0.24,
+  })
+  return m
+}
+glassBody(solids, 0, 0.65, 1.1, 1.3)
+cyl(solids, steel, 0, 0.04, 0, 1.25, 0.08, 1.25)
+cyl(solids, steel, 0, 1.31, 0, 1.1, 0.06, 1.1)
+cyl(solids, dark, 0, 1.41, 0, 0.17, 0.18, 0.17)
+let pieces = []
+for (let i = 0; i < 7; i++) {
+  let m = box(
+    solids,
+    0xd9dfe2,
+    0.29 * Math.sin(i * 3),
+    0.21 + i * 0.084,
+    0.22 * Math.cos(i * 3),
+    0.32,
+    0.24,
+    0.25,
+  )
+  m.rotation.y = i
+  m.rotation.z = i * 0.25
+  m.material = m.material.clone()
+  pieces.push(m)
+}
+cyl(gasJar, steel, 0, 0.72, 0, 0.78, 1.31, 0.78)
+ball(gasJar, steel, 0, 1.32, 0, 0.78, 0.46, 0.78)
+cyl(gasJar, dark, 0, 1.57, 0, 0.23, 0.19, 0.23)
+box(gasJar, gold, 0, 1.7, 0, 0.42, 0.08, 0.13)
+for (let y of [0.17, 1.14]) cyl(gasJar, dark, 0, y, 0, 0.8, 0.14, 0.8)
+for (let i = -1; i <= 1; i++) {
+  glassBody(rack, i * 0.41, 0.85, 0.31, 1.48)
+  cyl(rack, 0x26a7bd, i * 0.41, 0.59, 0, 0.267, 0.75, 0.267)
+  cyl(rack, cream, i * 0.41, 1.63, 0, 0.34, 0.14, 0.34)
+}
+box(rack, dark, 0, 0.13, 0, 1.51, 0.21, 0.6)
+box(rack, steel, 0, 0.95, 0, 1.51, 0.1, 0.54)
+for (let i of [-1, 1]) box(rack, steel, 0.71 * i, 0.57, 0, 0.07, 0.89, 0.41)
+
+export function vessel(state, a) {
+  let st = state.toLowerCase()
+  solids.visible = st.includes('solid')
+  rack.visible = st.includes('aqueous')
+  gasJar.visible = st.includes('gas')
+  bottle.visible = !solids.visible && !rack.visible && !gasJar.visible
+  tag.position.y = 0.85
+  tag.position.z = solids.visible ? 0.575 : 0.45
+  tag.scale.x = 1.23
+  for (let m of pieces)
+    m.material.color.set(
+      {
+        Cu: 0xad6031,
+        Au: 0xe7bd30,
+        Fe: 0x777b88,
+        CuO: 0x232834,
+        'Fe₂O₃': 0xb54225,
+      }[a] || 0xe3ecf0,
+    )
+}
+
+export function animateEnvironment(now, inside) {
+  if (inside) {
+    labHalo.rotation.z = now * 0.65
+    labHalo.position.y = 1.32 + Math.sin(now * 2.2) * 0.04
+    labHalo2.rotation.z = -now * 0.9
+    labHalo2.position.y = 1.56 + Math.cos(now * 2.4) * 0.05
+    return
+  }
+  beaconDiamond.rotation.y = now * 1.9
+  beaconDiamond.position.y = 2.65 + Math.sin(now * 3.2) * 0.22
+  const ringPulse = 1 + Math.sin(now * 3.4) * 0.08
+  beaconRing.scale.setScalar(ringPulse)
+  beaconRingInner.rotation.z = -now * 1.4
+  for (let sp of cloudSprites) {
+    const a = sp.userData.angle + now * sp.userData.speed
+    sp.position.x = Math.cos(a) * sp.userData.rad
+    sp.position.z = Math.sin(a) * sp.userData.rad
+  }
+  for (let b of beaconLights) {
+    b.tip.visible = Math.sin(now * 3.1 + b.offset) > 0.25
+  }
+  for (let s of trafficSignalLights) {
+    const cycle = (now * 0.18 + s.phaseOffset) % 3
+    s.lamp.material.color.setHex(
+      cycle < 1.6 ? 0x2cff82 : cycle < 2.1 ? 0xffc832 : 0xff3b30,
+    )
+  }
+  for (let fj of fountainJets) {
+    fj.jet.scale.y = 0.85 + Math.sin(now * 5.2 + fj.offset) * 0.22
+  }
+  for (let boat of riverBoats) {
+    boat.position.y = boat.userData.baseY + Math.sin(now * 1.4 + boat.userData.offset) * 0.16
+    boat.rotation.z = Math.sin(now * 1.1 + boat.userData.offset) * 0.05
+  }
+}
