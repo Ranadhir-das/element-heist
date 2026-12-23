@@ -8,11 +8,12 @@ export interface AgentUser {
   guest?: boolean
 }
 
+const DEFAULT_CLOUD_SERVER = 'https://element-heist.onrender.com'
 const pageOrigin =
   (location.protocol === 'http:' || location.protocol === 'https:') &&
   location.hostname !== 'game.invalid'
     ? location.origin
-    : ''
+    : DEFAULT_CLOUD_SERVER
 
 export const auth = {
   user: null as AgentUser | null,
@@ -170,7 +171,7 @@ export async function checkServerHealth(serverInput?: string): Promise<boolean> 
   auth.serverState = 'checking'
   onUpdate()
   try {
-    const res = await fetchWithTimeout(base + '/api/health', { method: 'GET' }, 3500)
+    const res = await fetchWithTimeout(base + '/api/health', { method: 'GET' }, 20000)
     if (res.ok) {
       auth.server = base
       auth.serverState = 'online'
@@ -208,7 +209,7 @@ export async function restoreSession(): Promise<{
         const res = await fetchWithTimeout(
           auth.server + '/api/me',
           { headers: { Authorization: 'Bearer ' + stored.token } },
-          4000,
+          6500,
         )
         if (res.ok) {
           const data = await res.json()
@@ -282,7 +283,7 @@ export async function registerAgent(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password, callsign, color }),
       },
-      6000,
+      25000,
     )
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
@@ -349,7 +350,7 @@ export async function loginAgent(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       },
-      6000,
+      25000,
     )
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {

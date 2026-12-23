@@ -45,7 +45,7 @@ public final class Field extends Activity {
    }
   }
   @JavascriptInterface public boolean copyInvite(String text){
-   if(text==null||text.length()>128||!(text.startsWith("LAN-")||text.startsWith("EH-")))return false;
+   if(text==null||text.length()>160||!(text.startsWith("LAN-")||text.startsWith("EH-")||text.startsWith("SQ-")||text.startsWith("https://")))return false;
    try{
     ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
     if(cm==null)return false;
@@ -146,8 +146,14 @@ public final class Field extends Activity {
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
    @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
-    if((ORIGIN+"/").equals(r.getUrl().toString())&&gameBytes!=null){
+    android.net.Uri u=r.getUrl();
+    String url=u.toString();
+    if((ORIGIN+"/").equals(url)&&gameBytes!=null){
      return new WebResourceResponse("text/html","UTF-8",200,"OK",htmlHeaders,new ByteArrayInputStream(gameBytes));
+    }
+    // Allow HTTPS API / cloud-save / lobby / PeerJS calls to external HTTPS servers (e.g. Render)
+    if("https".equals(u.getScheme())&&!"game.invalid".equals(u.getHost())){
+     return null;
     }
     return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.<String,String>emptyMap(),new ByteArrayInputStream(new byte[0]));
    }

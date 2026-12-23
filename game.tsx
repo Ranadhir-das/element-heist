@@ -1409,7 +1409,7 @@ function panel() {
               {auth.serverState === 'online'
                 ? 'Server Online · ' + (serverHost || 'connected')
                 : auth.serverState === 'checking'
-                  ? 'Checking game server…'
+                  ? 'Waking game server…'
                   : 'Server Offline · Connect URL or play Guest'}
             </span>
             <button
@@ -2907,6 +2907,11 @@ function panel() {
                   </div>
                   <div style={{ marginTop: 6 }}>
                     {b('Copy code', async () => {
+                      if ((window as any).FieldLan?.copyInvite?.(duo.squadCode)) {
+                        duo.error = 'Short squad code copied: ' + duo.squadCode
+                        draw()
+                        return
+                      }
                       try {
                         await navigator.clipboard.writeText(duo.squadCode)
                         duo.error = 'Short squad code copied: ' + duo.squadCode
@@ -2916,6 +2921,11 @@ function panel() {
                     {auth.server &&
                       b('Copy short link', async () => {
                         const shortUrl = auth.server + '/?sq=' + duo.squadCode
+                        if ((window as any).FieldLan?.copyInvite?.(shortUrl)) {
+                          duo.error = 'Short link copied: ' + shortUrl
+                          draw()
+                          return
+                        }
                         try {
                           await navigator.clipboard.writeText(shortUrl)
                           duo.error = 'Short link copied: ' + shortUrl

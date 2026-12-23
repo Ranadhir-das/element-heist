@@ -141,7 +141,7 @@ export const duo = {
   address:
     location.protocol === 'https:' && location.hostname !== 'game.invalid'
       ? 'wss://' + location.host
-      : '',
+      : 'wss://element-heist.onrender.com',
 }
 
 function nowHHMM() {
