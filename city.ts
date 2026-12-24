@@ -46,50 +46,68 @@ function buildPoliceUnit(isBike: boolean) {
       192,
     ).rotation.y = Math.PI
   }
-  return { unit, lights, path: [] as { x: number; z: number }[], isBike }
+  return {
+    unit,
+    lights,
+    path: [] as { x: number; z: number }[],
+    isBike,
+    curSpeed: 4.5,
+  }
 }
 
 const patrols = [buildPoliceUnit(false), buildPoliceUnit(true)]
 
 let pending = false,
   caught = false,
-  catchCooldown = 0
+  catchCooldown = 0,
+  bustHold = 0
 
-function spawnUnitNear(entry: (typeof patrols)[0], p: { x: number; z: number }, offsets: [number, number][]) {
+function spawnUnitNear(
+  entry: (typeof patrols)[0],
+  p: { x: number; z: number },
+  offsets: [number, number][],
+) {
   entry.path = []
+  entry.curSpeed = 4.5
   const rad = entry.isBike ? 1.18 : 2.15
   for (const [ox, oz] of offsets) {
     if (allowed(p.x + ox, p.z + oz, rad)) {
       entry.unit.position.set(p.x + ox, 0, p.z + oz)
+      entry.unit.rotation.y = Math.atan2(p.x - (p.x + ox), p.z - (p.z + oz))
       return true
     }
   }
   return false
 }
 
+function roadCandidates(p: { x: number; z: number }, dists: number[]): [number, number][] {
+  const roadX = Math.round((p.x - 18) / 36) * 36 + 18
+  const roadZ = Math.round((p.z - 18) / 36) * 36 + 18
+  const out: [number, number][] = []
+  for (const d of dists) {
+    out.push(
+      [p.x + d - p.x, roadZ - p.z],
+      [p.x - d - p.x, roadZ - p.z],
+      [roadX - p.x, p.z + d - p.z],
+      [roadX - p.x, p.z - d - p.z],
+      [d, 0],
+      [-d, 0],
+      [0, d],
+      [0, -d],
+    )
+  }
+  return out
+}
+
 export function pursue(p, stars = 1) {
   pending = true
   caught = false
   catchCooldown = 0
-  const ok0 = spawnUnitNear(patrols[0], p, [
-    [20, 0],
-    [-20, 0],
-    [0, 20],
-    [0, -20],
-    [14, 0],
-    [-14, 0],
-    [0, 14],
-    [0, -14],
-  ])
+  bustHold = 0
+  // Spawn Kolkata Police cleanly on an open street lane 42–54m away (never on top of player!)
+  const ok0 = spawnUnitNear(patrols[0], p, roadCandidates(p, [52, 44, 36, 28]))
   if (stars >= 2) {
-    spawnUnitNear(patrols[1], p, [
-      [-22, 12],
-      [22, -12],
-      [0, -22],
-      [0, 22],
-      [-14, 0],
-      [14, 0],
-    ])
+    spawnUnitNear(patrols[1], p, roadCandidates(p, [56, 46, 38, 30]).reverse())
   } else {
     patrols[1].unit.visible = false
     patrols[1].path = []
@@ -103,16 +121,7 @@ export function reinforcePatrol(p) {
     return
   }
   if (!patrols[1].unit.visible) {
-    if (
-      spawnUnitNear(patrols[1], p, [
-        [-22, 14],
-        [22, -14],
-        [0, -24],
-        [0, 24],
-        [-15, 0],
-        [15, 0],
-      ])
-    ) {
+    if (spawnUnitNear(patrols[1], p, roadCandidates(p, [54, 44, 36]).reverse())) {
       patrols[1].unit.visible = true
     }
   }
@@ -121,9 +130,11 @@ export function reinforcePatrol(p) {
 export function calmPatrol() {
   pending = false
   caught = false
+  bustHold = 0
   for (const entry of patrols) {
     entry.unit.visible = false
     entry.path = []
+    entry.curSpeed = 4.5
   }
 }
 
@@ -149,13 +160,19 @@ export function nearestOfficerDist(p) {
   return best
 }
 
-export function chase(p, dt, time, heat, stars, active, onCatch) {
+export function bustProgress() {
+  return Math.min(1, bustHold / 0.85)
+}
+
+export function chase(p, dt, time, heat, stars, active, playerSpeed, onCatch) {
   if (!heat) {
     pending = false
     caught = false
+    bustHold = 0
     for (const e of patrols) {
       e.unit.visible = false
       e.path = []
+      e.curSpeed = 4.5
     }
     return
   }
@@ -164,6 +181,7 @@ export function chase(p, dt, time, heat, stars, active, onCatch) {
   if (!pending || !active) return
   if (catchCooldown > 0) catchCooldown = Math.max(0, catchCooldown - dt)
 
+  let closeUnit = false
   for (let idx = 0; idx < patrols.length; idx++) {
     const entry = patrols[idx]
     if (!entry.unit.visible) continue
@@ -171,50 +189,67 @@ export function chase(p, dt, time, heat, stars, active, onCatch) {
     const rad = entry.isBike ? 1.15 : 2.08
     if (
       !entry.path.length ||
-      Math.hypot(p.x - entry.path.at(-1).x, p.z - entry.path.at(-1).z) > 1.5
+      Math.hypot(p.x - entry.path.at(-1).x, p.z - entry.path.at(-1).z) > 1.8
     ) {
       entry.path.push({ x: p.x, z: p.z })
       if (entry.path.length > 60) entry.path.shift()
     }
     const distToPlayer = Math.hypot(q.x - p.x, q.z - p.z)
-    const catchDist = entry.isBike ? 3.5 : 4.2
+    const catchDist = entry.isBike ? 3.8 : 4.4
+    // Balanced escapable chase speed: catches pedestrians & stalled drivers, while driving (20–27 m/s) can outrun them!
+    const topChase = entry.isBike
+      ? stars >= 2
+        ? 12.6
+        : 11.0
+      : stars >= 2
+        ? 11.6
+        : 10.2
+    entry.curSpeed = Math.min(topChase, entry.curSpeed + dt * 2.4)
+
     if (distToPlayer < catchDist) {
-      if (!caught && catchCooldown <= 0) {
+      closeUnit = true
+      // Fair 0.85s pull-over window (if you're speeding fast > 11 m/s you can peel out!)
+      const holdRate = Math.abs(playerSpeed) > 11 ? 0.35 : 1.0
+      bustHold += dt * holdRate
+      if (bustHold >= 0.85 && !caught && catchCooldown <= 0) {
         caught = true
+        bustHold = 0
         catchCooldown = 6
         onCatch()
       }
     } else {
-      const targetPt = distToPlayer < 16 ? p : entry.path[0] || p
+      const targetPt = distToPlayer < 18 ? p : entry.path[0] || p
       const dx = targetPt.x - q.x
       const dz = targetPt.z - q.z
       const d = Math.hypot(dx, dz)
-      const chaseSpeed = (entry.isBike ? 14.4 : 13.0) + (stars >= 2 ? 1.6 : 0)
-      const k = Math.min(1, (dt * chaseSpeed) / Math.max(0.01, d))
+      const k = Math.min(1, (dt * entry.curSpeed) / Math.max(0.01, d))
       entry.unit.rotation.y = Math.atan2(dx, dz)
       const movedX = allowed(q.x + dx * k, q.z, rad)
       if (movedX) q.x += dx * k
       const movedZ = allowed(q.x, q.z + dz * k, rad)
       if (movedZ) q.z += dz * k
-      // Smooth corner slide if blocked by a building
       if (!movedX && !movedZ) {
         const perpX = -dz / Math.max(0.01, d)
         const perpZ = dx / Math.max(0.01, d)
-        const slide = dt * chaseSpeed * 0.7
+        const slide = dt * entry.curSpeed * 0.72
         if (allowed(q.x + perpX * slide, q.z + perpZ * slide, rad)) {
           q.x += perpX * slide
           q.z += perpZ * slide
         }
       }
-      if (entry.path.length && Math.hypot(entry.path[0].x - q.x, entry.path[0].z - q.z) < 1.8) {
+      if (
+        entry.path.length &&
+        Math.hypot(entry.path[0].x - q.x, entry.path[0].z - q.z) < 2.2
+      ) {
         entry.path.shift()
       }
-      entry.unit.userData.wheels.forEach((w) => (w.rotation.x += dt * 26))
+      entry.unit.userData.wheels.forEach((w) => (w.rotation.x += dt * entry.curSpeed * 2.1))
     }
     // Smooth 2.2Hz alternating red/blue beacon (strictly <= 3 flashes/sec WCAG safety!)
     const phase = Math.floor(time * 4.4 + idx) % 2
     entry.lights.forEach((m, i) => (m.visible = phase === i))
   }
+  if (!closeUnit) bustHold = Math.max(0, bustHold - dt * 1.4)
 }
 
 const waterMat = new T.MeshStandardMaterial({

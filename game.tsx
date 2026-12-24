@@ -23,6 +23,7 @@ import {
   animateWater,
   officers,
   nearestOfficerDist,
+  bustProgress,
 } from './city'
 import { profile } from './exhibits'
 import { overhead, vessel, animateEnvironment, themeVault } from './world'
@@ -464,7 +465,10 @@ let modal = 'intro',
   timer = 20,
   phase = 0.36,
   heat = 0,
-  heatMax = 34,
+  heatMax = 30,
+  policeDelay = 0,
+  policeDelayMax = 6.5,
+  policeArrived = false,
   wantedStars = 0,
   chaseTimer = 0,
   hijackRide: any = null,
@@ -886,6 +890,8 @@ function entry() {
   pushPopup('◈ ' + t.symbol + ' VAULT UNLOCKED', 'info', now)
   if (heat > 0) {
     heat = 0
+    policeDelay = 0
+    policeArrived = false
     wantedStars = 0
     chaseTimer = 0
     hijackRide = null
@@ -1106,6 +1112,7 @@ function hijackShout(brand: string) {
 }
 function dismountFineAmount() {
   if (save.school || heat <= 0) return 0
+  if (policeDelay > 0) return save.upgrades?.scrambler ? 6 : 10
   const pd = nearestOfficerDist(pos)
   if (pd < 24) return wantedStars >= 2 ? 30 : 20
   return save.upgrades?.scrambler ? 8 : 12
@@ -1141,22 +1148,35 @@ function mount(m) {
     pitch = 0.25
     camReady = false
     if (hijack) {
-      wantedStars = wantedStars >= 1 ? 2 : 1
-      heatMax = save.upgrades?.scrambler ? 20 : wantedStars >= 2 ? 42 : 34
+      const alreadyWanted = heat > 0 && policeArrived
+      wantedStars = alreadyWanted ? 2 : 1
+      heatMax = save.upgrades?.scrambler ? 20 : wantedStars >= 2 ? 34 : 28
       heat = heatMax
       chaseTimer = 0
       hijackRide = m
-      pursue(pos, wantedStars)
+      if (alreadyWanted) {
+        // Already being chased -> reinforce with 2nd unit from a fair distance!
+        policeDelay = 0
+        policeArrived = true
+        reinforcePatrol(pos)
+        pushPopup('🚨 WANTED ★★ · BACKUP DISPATCHED!', 'bad', now)
+      } else {
+        // Give player a thrilling 6.5s (9s with Scrambler) head-start to drive away before Kolkata Police arrive!
+        policeDelayMax = save.upgrades?.scrambler ? 9.0 : 6.5
+        policeDelay = policeDelayMax
+        policeArrived = false
+        calmPatrol()
+        pushPopup(
+          '⚡ HIJACKED · ' + Math.ceil(policeDelay) + 's HEAD START — DRIVE!',
+          'warn',
+          now,
+        )
+      }
       emitVfx(pos, 'hijack', false)
-      pushPopup(
-        '🚨 WANTED ' + (wantedStars >= 2 ? '★★' : '★') + ' · KOLKATA POLICE!',
-        'bad',
-        now,
-      )
       inform(
         save.upgrades?.scrambler
-          ? 'Scrambler active • reduced Kolkata Police trace!'
-          : hijackShout(brand),
+          ? 'Scrambler active • 9s head start before Kolkata Police arrive!'
+          : hijackShout(brand) + ' (' + Math.ceil(policeDelay || 6) + 's head start!)',
       )
     } else {
       hijackRide = null
@@ -1198,7 +1218,32 @@ function exit(fromPoliceBust = false) {
     camReady = false
     if (wasHijacked && heat > 0) {
       const pd = nearestOfficerDist(pos)
-      if (pd < 24) {
+      if (policeDelay > 0) {
+        // Abandoned stolen ride before police even arrived -> small fine & police stand down
+        const pen = Math.min(save.pts, save.upgrades?.scrambler ? 6 : 10)
+        if (pen > 0) {
+          save.pts -= pen
+          persist()
+        }
+        heat = 0
+        policeDelay = 0
+        policeArrived = false
+        wantedStars = 0
+        chaseTimer = 0
+        calmPatrol()
+        sfx('fine')
+        emitVfx(pos, 'hijack', false)
+        pushPopup(
+          pen > 0 ? '⚠ −' + pen + ' ◆ DISMOUNT PENALTY' : '⚠ RIDE RETURNED',
+          'warn',
+          now,
+        )
+        inform(
+          pen > 0
+            ? '⚠ Returned ' + brand + ' early • −' + pen + ' pts fine — police dispatch cancelled.'
+            : '⚠ Returned ' + brand + ' — police dispatch cancelled.',
+        )
+      } else if (pd < 24) {
         // Police were right behind when dismounting -> full traffic challan & impound!
         const fine = Math.min(save.pts, wantedStars >= 2 ? 30 : 20)
         if (fine > 0) {
@@ -1207,6 +1252,8 @@ function exit(fromPoliceBust = false) {
         }
         drainEnergy(8)
         heat = 0
+        policeDelay = 0
+        policeArrived = false
         wantedStars = 0
         chaseTimer = 0
         calmPatrol()
@@ -1223,7 +1270,7 @@ function exit(fromPoliceBust = false) {
             : '🚨 Kolkata Police recovered ' + brand + '!',
         )
       } else {
-        // Dismounted mid-chase -> penalty points deducted & brief foot-chase cooldown!
+        // Dismounted mid-chase while far from police -> penalty deducted & short foot escape!
         const pen = Math.min(save.pts, save.upgrades?.scrambler ? 8 : 12)
         if (pen > 0) {
           save.pts -= pen
@@ -1266,7 +1313,7 @@ function nearby() {
     const pd = nearestOfficerDist(pos)
     const label =
       fine > 0
-        ? pd < 24
+        ? policeDelay <= 0 && pd < 24
           ? 'Surrender (−' + fine + ' pts)'
           : 'Dismount (−' + fine + ' pts)'
         : 'Get out'
@@ -3495,6 +3542,8 @@ function panel() {
                         notifiedContracts = new Set()
                         exposed = ''
                         heat = 0
+                        policeDelay = 0
+                        policeArrived = false
                         wantedStars = 0
                         chaseTimer = 0
                         hijackRide = null
@@ -3665,23 +3714,38 @@ function draw() {
         </div>
       )}
       {!modal && !job && heat > 0 && !inside && !drone && (() => {
+        const dispatching = policeDelay > 0
         const pd = nearestOfficerDist(pos)
-        const escaping = pd > 46
-        const pct = Math.max(0, Math.min(100, (heat / Math.max(1, heatMax)) * 100))
+        const bp = bustProgress()
+        const escaping = !dispatching && pd > 50
+        const pct = dispatching
+          ? Math.max(0, Math.min(100, (policeDelay / Math.max(1, policeDelayMax)) * 100))
+          : Math.max(0, Math.min(100, (heat / Math.max(1, heatMax)) * 100))
         return (
           <>
-            <div className="chase-vignette" aria-hidden="true" />
-            <div className={'wanted-banner' + (escaping ? ' escaping' : '')}>
+            {!dispatching && <div className="chase-vignette" aria-hidden="true" />}
+            <div
+              className={
+                'wanted-banner' +
+                (dispatching ? ' dispatching' : escaping ? ' escaping' : '')
+              }
+            >
               <div className="wanted-head">
                 <span className="wanted-badge">
-                  🚨 KOLKATA POLICE · {'★'.repeat(Math.max(1, wantedStars))}
+                  {dispatching
+                    ? '📡 POLICE DISPATCHING · ★'
+                    : bp > 0.08
+                      ? '🚨 PULLING OVER! HIT GAS!'
+                      : '🚨 KOLKATA POLICE · ' + '★'.repeat(Math.max(1, wantedStars))}
                 </span>
                 <span className="wanted-meta">
-                  {escaping
-                    ? 'ESCAPING · ' + Math.ceil(heat) + 's'
-                    : Number.isFinite(pd)
-                      ? 'PURSUIT ' + Math.round(pd) + 'm · ' + Math.ceil(heat) + 's'
-                      : 'SEARCHING · ' + Math.ceil(heat) + 's'}
+                  {dispatching
+                    ? 'HEAD START ' + Math.ceil(policeDelay) + 's — DRIVE!'
+                    : escaping
+                      ? 'ESCAPING · ' + Math.ceil(heat) + 's'
+                      : Number.isFinite(pd)
+                        ? 'PURSUIT ' + Math.round(pd) + 'm · ' + Math.ceil(heat) + 's'
+                        : 'SEARCHING · ' + Math.ceil(heat) + 's'}
                 </span>
               </div>
               <div className="wanted-track">
@@ -4548,33 +4612,49 @@ function frame(ms) {
     if (!drone) move(dt)
     nearby()
     if (heat > 0) {
-      const pd = nearestOfficerDist(pos)
-      if (!inside && !drone && pd < 68) sirenPulse(pd < 24)
-      const coolMult = pd > 46 ? 2.0 : 1.0
-      heat = Math.max(0, heat - dt * coolMult)
-      if (ride && ride === hijackRide && pd < 44 && !save.upgrades?.scrambler) {
-        chaseTimer += dt
-        if (chaseTimer > 12 && wantedStars < 2) {
-          wantedStars = 2
-          heatMax = Math.max(heatMax, 40)
-          heat = Math.max(heat, 22)
-          reinforcePatrol(pos)
-          sfx('hijack')
-          pushPopup('🚨 WANTED ★★ · INTERCEPTOR DISPATCHED!', 'bad', now)
-          inform('🚨 Kolkata Police escalated to ★★ — 2nd patrol unit inbound!')
+      const timerDt = Math.min(0.5, Math.max(0.008, elapsed || 0.016))
+      if (policeDelay > 0) {
+        // Head-start window: give player time to accelerate and escape before police spawn!
+        policeDelay = Math.max(0, policeDelay - timerDt)
+        if (policeDelay <= 0) {
+          policeArrived = true
+          pursue(pos, wantedStars)
+          sirenPulse(false)
+          pushPopup('🚨 KOLKATA POLICE ON YOUR TAIL!', 'bad', now)
+          inform('🚨 Kolkata Police cruiser dispatched! Drive fast (Shift = Turbo) to escape!')
         }
-      }
-      if (heat <= 0) {
-        wantedStars = 0
-        chaseTimer = 0
-        hijackRide = null
-        calmPatrol()
-        save.xp = (save.xp || 0) + 20
-        persist()
-        sfx('escape')
-        emitVfx(pos, 'escape', false)
-        pushPopup('★ ESCAPED KOLKATA POLICE +20 XP', 'gold', now)
-        inform('★ Clean getaway! Kolkata Police called off the pursuit (+20 XP)')
+      } else {
+        const pd = nearestOfficerDist(pos)
+        if (!inside && !drone && pd < 72) sirenPulse(pd < 22)
+        // Driving > 50m away cools wanted heat 2.6x faster so clean getaways feel rewarding!
+        const coolMult = pd > 50 ? 2.6 : pd > 34 ? 1.35 : 0.85
+        heat = Math.max(0, heat - timerDt * coolMult)
+        if (ride && ride === hijackRide && pd < 40 && !save.upgrades?.scrambler) {
+          chaseTimer += timerDt
+          if (chaseTimer > 16 && wantedStars < 2) {
+            wantedStars = 2
+            heatMax = Math.max(heatMax, 34)
+            heat = Math.max(heat, 18)
+            reinforcePatrol(pos)
+            sfx('hijack')
+            pushPopup('🚨 WANTED ★★ · INTERCEPTOR DISPATCHED!', 'bad', now)
+            inform('🚨 Kolkata Police escalated to ★★ — 2nd patrol bike inbound!')
+          }
+        }
+        if (heat <= 0) {
+          policeDelay = 0
+          policeArrived = false
+          wantedStars = 0
+          chaseTimer = 0
+          hijackRide = null
+          calmPatrol()
+          save.xp = (save.xp || 0) + 20
+          persist()
+          sfx('escape')
+          emitVfx(pos, 'escape', false)
+          pushPopup('★ ESCAPED KOLKATA POLICE +20 XP', 'gold', now)
+          inform('★ Clean getaway! Kolkata Police lost your trail (+20 XP) — safe to dismount!')
+        }
       }
     }
   }
@@ -4671,40 +4751,51 @@ function frame(ms) {
   if (!inside) {
     drawCity(pos, drone)
     adapt(elapsed, !modal && !job)
-    chase(pos, dt, now, heat, wantedStars, !modal && !job && !drone, () => {
-      const fine = Math.min(save.pts, wantedStars >= 2 ? 35 : 25)
-      const brand = ride?.userData?.brand || ride?.userData?.type || 'vehicle'
-      heat = 0
-      wantedStars = 0
-      chaseTimer = 0
-      calmPatrol()
-      if (fine > 0) {
-        save.pts -= fine
-        persist()
-      }
-      drainEnergy(10)
-      sfx('fine')
-      emitVfx(pos, 'fine', false)
-      pushPopup(
-        fine > 0 ? '🚨 BUSTED · −' + fine + ' ◆ CHALLAN' : '🚨 BUSTED BY POLICE!',
-        'bad',
-        now,
-      )
-      if (ride && ride.userData.agent) {
-        inform(
-          fine > 0
-            ? '🚨 Kolkata Police Busted! −' + fine + ' pts challan • ' + brand + ' impounded.'
-            : '🚨 Kolkata Police recovered the hijacked ' + brand + '!',
+    chase(
+      pos,
+      dt,
+      now,
+      policeDelay > 0 ? 0 : heat,
+      wantedStars,
+      !modal && !job && !drone,
+      speed,
+      () => {
+        const fine = Math.min(save.pts, wantedStars >= 2 ? 35 : 25)
+        const brand = ride?.userData?.brand || ride?.userData?.type || 'vehicle'
+        heat = 0
+        policeDelay = 0
+        policeArrived = false
+        wantedStars = 0
+        chaseTimer = 0
+        calmPatrol()
+        if (fine > 0) {
+          save.pts -= fine
+          persist()
+        }
+        drainEnergy(10)
+        sfx('fine')
+        emitVfx(pos, 'fine', false)
+        pushPopup(
+          fine > 0 ? '🚨 BUSTED · −' + fine + ' ◆ CHALLAN' : '🚨 BUSTED BY POLICE!',
+          'bad',
+          now,
         )
-        exit(true)
-      } else {
-        inform(
-          fine > 0
-            ? '🚨 Kolkata Police Challan • −' + fine + ' pts fine!'
-            : '🚨 Kolkata Police issued a warning!',
-        )
-      }
-    })
+        if (ride && ride.userData.agent) {
+          inform(
+            fine > 0
+              ? '🚨 Kolkata Police Busted! −' + fine + ' pts challan • ' + brand + ' impounded.'
+              : '🚨 Kolkata Police recovered the hijacked ' + brand + '!',
+          )
+          exit(true)
+        } else {
+          inform(
+            fine > 0
+              ? '🚨 Kolkata Police Challan • −' + fine + ' pts fine!'
+              : '🚨 Kolkata Police issued a warning!',
+          )
+        }
+      },
+    )
     for (let entry of people) {
       const { npc, x, z, i } = entry
       npc.visible = dist(x, z) < 58
