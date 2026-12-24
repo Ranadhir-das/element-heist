@@ -1,9 +1,9 @@
 import React from 'react'
 import { towers, traffic, parks, foodShops } from './world'
-import { officer } from './city'
+import { officers } from './city'
 
 export function Radar({ pos, heading, target, peer, heat, ride, open }) {
-  let guard = officer()
+  let guards = officers()
   function pin(x, z, fill, r = 2.3) {
     let dx = x - pos.x,
       dz = z - pos.z,
@@ -82,7 +82,11 @@ export function Radar({ pos, heading, target, peer, heat, ride, open }) {
                 {pin(
                   m.position.x,
                   m.position.z,
-                  m.userData.type === 'Taxi' ? '#ffbe2e' : '#e2ecf5',
+                  m.userData.brand === 'Yellow Taxi' || m.userData.brand === 'Rapido'
+                    ? '#ffbe2e'
+                    : m.userData.canBook
+                      ? '#7ce8ff'
+                      : '#e2ecf5',
                   1.7,
                 )}
               </React.Fragment>
@@ -101,7 +105,12 @@ export function Radar({ pos, heading, target, peer, heat, ride, open }) {
             </>
           )}
           {peer && !peer.tower && pin(peer.x, peer.z, '#52e8ff', 3.4)}
-          {guard && heat > 0 && pin(guard.x, guard.z, '#ff432d', 3.2)}
+          {heat > 0 &&
+            guards.map((g, idx) => (
+              <React.Fragment key={'pol' + idx}>
+                {pin(g.x, g.z, '#ff3630', 3.4)}
+              </React.Fragment>
+            ))}
           <text x="0" y="-39" fontSize="6.8" fontWeight="700" fill="#63ffdf" textAnchor="middle">
             N
           </text>

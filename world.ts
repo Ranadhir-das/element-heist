@@ -6,6 +6,10 @@ import {
   pavingBump,
   grassTex,
   labFloor,
+  vaultWallTex,
+  vaultWallBump,
+  hazardTex,
+  telemetryTex,
   barkTex,
   barkBump,
   palmBarkTex,
@@ -980,13 +984,166 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
 const carColors = [0x1c7a85, 0x244678, 0xc22e30, 0xdce4ee, 0x354b5e, 0x187362]
 let carColorIdx = 0
 
-// Next-Gen Sculpted 3D Cars (ExtrudeGeometry Ambassador Taxi & Fastback Sedan w/ Clearcoat + Teardrop Bike)
-export function car(p, type) {
+// Kolkata Fleet Livery Profiles (Yellow Taxi, Rapido, Uber, Ola, Yatri Sathi, Uber Moto, Kolkata Police)
+const FLEET_STYLES: Record<
+  string,
+  {
+    brand: string
+    paint: number
+    stripe: number
+    plate: string
+    plateBg: string
+    badgeText: string
+    badgeBg: string
+    badgeInk: string
+    topText?: string
+    driverShirt: number
+    canBook: boolean
+    isAmbassador?: boolean
+  }
+> = {
+  'Yellow Taxi': {
+    brand: 'Yellow Taxi',
+    paint: gold,
+    stripe: blue,
+    plate: 'WB 04 • KOL',
+    plateBg: '#ffcc38',
+    badgeText: 'KOLKATA TAXI',
+    badgeBg: '#0b2c52',
+    badgeInk: '#ffd24a',
+    topText: 'YELLOW TAXI',
+    driverShirt: 0xf2f4f7,
+    canBook: true,
+    isAmbassador: true,
+  },
+  Uber: {
+    brand: 'Uber',
+    paint: 0xedf2f7,
+    stripe: 0x111722,
+    plate: 'WB 02 • UBR',
+    plateBg: '#ffcc38',
+    badgeText: 'UBER',
+    badgeBg: '#0a0e14',
+    badgeInk: '#ffffff',
+    topText: 'UBER • CAB',
+    driverShirt: 0x243447,
+    canBook: true,
+  },
+  Ola: {
+    brand: 'Ola',
+    paint: 0xf3f6f8,
+    stripe: 0xc2eb28,
+    plate: 'WB 02 • OLA',
+    plateBg: '#ffcc38',
+    badgeText: 'OLA CABS',
+    badgeBg: '#121820',
+    badgeInk: '#d2ff3b',
+    topText: 'OLA • CAB',
+    driverShirt: 0x2a3b42,
+    canBook: true,
+  },
+  'Yatri Sathi': {
+    brand: 'Yatri Sathi',
+    paint: 0xf0f6fc,
+    stripe: 0x1586d6,
+    plate: 'WB 04 • YS',
+    plateBg: '#ffcc38',
+    badgeText: 'YATRI SATHI',
+    badgeBg: '#0d4c8c',
+    badgeInk: '#ffffff',
+    topText: 'YATRI SATHI',
+    driverShirt: 0x2b6cb0,
+    canBook: true,
+  },
+  Rapido: {
+    brand: 'Rapido',
+    paint: 0xffd11a,
+    stripe: 0x12161d,
+    plate: 'WB 06 • RAP',
+    plateBg: '#ffcc38',
+    badgeText: 'RAPIDO',
+    badgeBg: '#ffd11a',
+    badgeInk: '#11161f',
+    topText: 'RAPIDO',
+    driverShirt: 0xffc81a,
+    canBook: true,
+  },
+  'Uber Moto': {
+    brand: 'Uber Moto',
+    paint: 0x1a2533,
+    stripe: 0x45e8ff,
+    plate: 'WB 06 • UBR',
+    plateBg: '#ffcc38',
+    badgeText: 'UBER MOTO',
+    badgeBg: '#0c121a',
+    badgeInk: '#78f5ff',
+    topText: 'UBER MOTO',
+    driverShirt: 0x1e2c3a,
+    canBook: true,
+  },
+  'Street Bike': {
+    brand: 'Street Bike',
+    paint: 0xd92b28,
+    stripe: cream,
+    plate: 'WB 06 • KOL',
+    plateBg: '#f1f5f4',
+    badgeText: 'KOLKATA',
+    badgeBg: '#1a2430',
+    badgeInk: '#f4dfba',
+    driverShirt: 0xf89b56,
+    canBook: false,
+  },
+  'Private Car': {
+    brand: 'Car',
+    paint: 0x1c7a85,
+    stripe: 0x16212e,
+    plate: 'WB 02 • EV',
+    plateBg: '#f1f5f4',
+    badgeText: '',
+    badgeBg: '#101822',
+    badgeInk: '#ffffff',
+    driverShirt: 0xf89b56,
+    canBook: false,
+  },
+  PoliceCar: {
+    brand: 'Kolkata Police',
+    paint: 0xf2f6fb,
+    stripe: 0x0f3b78,
+    plate: 'WB 01 • KP',
+    plateBg: '#0b1f3f',
+    badgeText: 'KOLKATA POLICE',
+    badgeBg: '#0c2752',
+    badgeInk: '#ffffff',
+    driverShirt: 0xf4f7fb,
+    canBook: false,
+  },
+  PoliceBike: {
+    brand: 'Kolkata Police',
+    paint: 0xf2f6fb,
+    stripe: 0x134891,
+    plate: 'WB 01 • KP',
+    plateBg: '#0b1f3f',
+    badgeText: 'POLICE',
+    badgeBg: '#0c2752',
+    badgeInk: '#7eeeff',
+    driverShirt: 0xf4f7fb,
+    canBook: false,
+  },
+}
+
+// Next-Gen Sculpted 3D Kolkata Vehicles (Ambassador Yellow Taxi, Uber, Ola, Yatri Sathi, Rapido, Uber Moto, Kolkata Police)
+export function car(p, type, brandKey = '') {
+  const defaultBrand =
+    type === 'Taxi' ? 'Yellow Taxi' : type === 'Bike' ? 'Rapido' : 'Private Car'
+  const style = FLEET_STYLES[brandKey || defaultBrand] || FLEET_STYLES[defaultBrand]
   let g = group(p),
     b = group(g),
     bike = type === 'Bike',
-    taxi = type === 'Taxi',
-    c = taxi ? gold : bike ? 0xd92b28 : carColors[carColorIdx++ % carColors.length]
+    taxi = !!style.isAmbassador,
+    c =
+      brandKey === 'Private Car' || (!brandKey && type === 'Car')
+        ? carColors[carColorIdx++ % carColors.length]
+        : style.paint
   let wheels = []
   shadow(g, 0, 0.045, 0, bike ? 1.45 : 3.7, bike ? 3.0 : 6.2)
 
@@ -1023,7 +1180,7 @@ export function car(p, type) {
   }
 
   if (bike) {
-    // Detailed Royal Enfield-inspired Kolkata Street Motorcycle
+    // Detailed Kolkata Street / Rapido / Uber Moto Motorcycle
     for (let i of [-1, 1]) {
       cyl(b, chrome, 0.21 * i, 0.71, 0.68, 0.06, 0.92, 0.06).rotation.x = -0.28
       cyl(b, 0x1f2834, 0.21 * i, 0.96, 0.6, 0.08, 0.28, 0.08).rotation.x = -0.28
@@ -1046,11 +1203,45 @@ export function car(p, type) {
     tank.castShadow = true
     tank.userData.noBatch = true
     b.add(tank)
-    // Racing stripe + stepped dark leather seat + rear mudguard & taillight
-    box(b, cream, 0, 1.21, 0.28, 0.1, 0.018, 0.48)
+    // Brand racing stripe + stepped dark leather seat + rear mudguard & taillight
+    box(b, style.stripe, 0, 1.21, 0.28, 0.11, 0.02, 0.5)
     rounded(b, 0x151b23, 0, 0.96, -0.32, 0.42, 0.15, 0.8)
     rounded(b, c, 0, 0.92, -0.78, 0.34, 0.13, 0.44)
     box(b, 0xff2b20, 0, 0.94, -0.99, 0.22, 0.085, 0.055)
+    // Rapido / Uber Moto rear carrier box & branded side plates
+    if (style.brand === 'Rapido' || style.brand === 'Uber Moto') {
+      rounded(b, style.paint, 0, 1.14, -0.82, 0.44, 0.28, 0.38)
+      box(b, style.stripe, 0, 1.14, -0.82, 0.46, 0.06, 0.4)
+      for (let side of [-1, 1]) {
+        const sTag = sign(
+          g,
+          style.badgeText,
+          side * 0.23,
+          1.14,
+          -0.82,
+          0.36,
+          0.16,
+          style.badgeBg,
+          style.badgeInk,
+          128,
+        )
+        sTag.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
+      }
+      const bLabel = sign(
+        g,
+        style.topText || style.brand,
+        0,
+        2.08,
+        0.05,
+        1.45,
+        0.34,
+        style.badgeBg,
+        style.badgeInk,
+        192,
+      )
+      bLabel.name = 'BOOK'
+      bLabel.rotation.y = Math.PI
+    }
     // Front fender + chrome handlebars + grips + mirrors + twin round dials + headlamp
     mesh(b, domeGeo, c, 0, 0.72, 0.82, 0.3, 0.22, 0.68)
     cyl(b, dark, 0, 1.33, 0.58, 0.05, 0.88, 0.05).rotation.z = Math.PI / 2
@@ -1063,8 +1254,21 @@ export function car(p, type) {
     }
     cyl(b, chrome, 0, 1.18, 0.88, 0.27, 0.18, 0.27).rotation.x = Math.PI / 2
     ball(b, 0xfff6cf, 0, 1.18, 0.97, 0.22, 0.22, 0.1)
+    // Rear West Bengal Kolkata bike number plate
+    sign(
+      g,
+      style.plate,
+      0,
+      0.72,
+      -1.02,
+      0.34,
+      0.13,
+      style.plateBg,
+      style.brand === 'Kolkata Police' ? '#ffffff' : '#0b1624',
+      128,
+    ).rotation.y = Math.PI
   } else {
-    // Sculpted Clearcoat Body Shell (Ambassador Taxi or Fastback Sedan!)
+    // Sculpted Clearcoat Body Shell (Ambassador Yellow Taxi or Fastback Sedan for Uber / Ola / Yatri Sathi / Police!)
     const shellMesh = new T.Mesh(
       taxi ? taxiBodyGeo : sedanBodyGeo,
       carPaintMat(c),
@@ -1078,11 +1282,9 @@ export function car(p, type) {
     rounded(b, 0x111822, 0, 0.38, 0, 1.72, 0.16, 3.84)
     for (let j of [-1, 1]) {
       for (let i of [-1, 1]) {
-        // Dark wheel-well cavity + protruding sculpted fender flare
         cyl(b, 0x0b1017, i * 0.86, 0.44, j * 1.32, 0.94, 0.24, 0.94).rotation.z =
           Math.PI / 2
         if (taxi) {
-          // Classic Ambassador rounded chrome headlamp bezel + amber turn pod
           cyl(b, chrome, i * 0.65, 0.78, j * 2.04, 0.3, 0.16, 0.3).rotation.x =
             Math.PI / 2
           ball(
@@ -1099,7 +1301,6 @@ export function car(p, type) {
             ball(b, 0xff981a, i * 0.76, 0.61, 2.04, 0.12, 0.1, 0.08)
           }
         } else {
-          // Modern sleek LED headlight & taillight clusters
           rounded(
             b,
             j === 1 ? 0xe8fbff : 0xff2f28,
@@ -1114,10 +1315,15 @@ export function car(p, type) {
       }
     }
 
-    // Classic Kolkata Yellow Taxi royal-blue & white waist stripe
+    // Authentic Kolkata Livery Waist Stripes (Yellow Taxi blue-white, Yatri Sathi sky-blue, Ola lime, Uber matte-black, Police navy!)
     if (taxi) {
       box(b, blue, 0, 0.84, 0, 1.88, 0.15, 3.88)
       box(b, 0xf3f7fa, 0, 0.75, 0, 1.87, 0.035, 3.84)
+    } else if (style.brand === 'Kolkata Police') {
+      box(b, 0x0e346b, 0, 0.82, 0, 1.88, 0.18, 3.88)
+      box(b, 0x36a2ff, 0, 0.7, 0, 1.87, 0.055, 3.84)
+    } else if (style.brand === 'Yatri Sathi' || style.brand === 'Ola' || style.brand === 'Uber') {
+      box(b, style.stripe, 0, 0.78, 0, 1.87, 0.11, 3.86)
     } else {
       box(b, 0x16212e, 0, 0.76, 0, 1.86, 0.055, 3.86)
     }
@@ -1151,12 +1357,27 @@ export function car(p, type) {
       sideGlass.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
       sideGlass.userData.noBatch = true
       b.add(sideGlass)
-      // Door B-pillar divider + chrome door handles + side mirrors
       box(b, 0x101822, side * 0.925, 1.32, -0.1, 0.025, 0.46, 0.075)
       rounded(b, c, side * 1.06, 1.14, 0.74, 0.2, 0.11, 0.14)
       rounded(b, dark, side * 0.94, 1.12, 0.74, 0.16, 0.04, 0.045)
       for (let dj of [-0.46, 0.36]) {
         rounded(b, chrome, side * 0.93, 0.95, dj, 0.035, 0.04, 0.18)
+      }
+      // Crisp Kolkata side-door brand decal (UBER, OLA CABS, YATRI SATHI, KOLKATA TAXI, KOLKATA POLICE!)
+      if (style.badgeText) {
+        const doorDecal = sign(
+          g,
+          style.badgeText,
+          side * 0.955,
+          0.83,
+          -0.06,
+          1.25,
+          0.24,
+          style.badgeBg,
+          style.badgeInk,
+          192,
+        )
+        doorDecal.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
       }
     }
 
@@ -1175,28 +1396,29 @@ export function car(p, type) {
     box(b, chrome, 0, 0.74, 2.13, 0.84, 0.035, 0.035)
 
     // Front & rear West Bengal Kolkata license plates
+    const plateInk = style.brand === 'Kolkata Police' ? '#ffffff' : '#0b1624'
     sign(
       g,
-      taxi ? 'WB 04 • KOL' : 'WB 02 • EV',
+      style.plate,
       0,
       0.62,
       -2.14,
       0.66,
       0.17,
-      taxi ? '#ffcc38' : '#f1f5f4',
-      '#0b1624',
+      style.plateBg,
+      plateInk,
       128,
     ).rotation.y = Math.PI
     sign(
       g,
-      taxi ? 'WB 04' : 'WB 02',
+      style.plate.split(' • ')[0],
       0,
       0.56,
       2.18,
       0.52,
       0.13,
-      taxi ? '#ffcc38' : '#f1f5f4',
-      '#0b1624',
+      style.plateBg,
+      plateInk,
       128,
     )
 
@@ -1206,16 +1428,21 @@ export function car(p, type) {
       for (let j of [-1, 0, 1])
         box(b, chrome, 0, 1.77, j * 0.58 - 0.1, 1.26, 0.045, 0.045)
       rounded(b, gold, 0, 1.79, 0.62, 0.54, 0.17, 0.22)
+    } else if (style.canBook) {
+      // Sleek illuminated app-cab roof pod (UBER / OLA / YATRI SATHI)
+      rounded(b, style.stripe, 0, 1.62, 0.18, 0.66, 0.15, 0.24)
+    }
+    if (style.topText) {
       let label = sign(
         g,
-        'TAXI • BOOK',
+        style.topText,
         0,
-        2.52,
+        taxi ? 2.52 : 2.34,
         0.1,
-        1.8,
+        1.95,
         0.38,
-        '#ffbc24',
-        '#071629',
+        style.badgeBg,
+        style.badgeInk,
         256,
       )
       label.name = 'BOOK'
@@ -1224,15 +1451,25 @@ export function car(p, type) {
   }
   batch(b)
 
-  let driver = human(g, false, taxi ? 0xf2f4f7 : 0xf89b56)
+  let driver = human(g, false, style.driverShirt)
   driver.scale.setScalar(0.72)
   driver.position.set(bike ? 0 : 0.36, bike ? 0.48 : 0.22, bike ? -0.2 : 0.34)
   driver.userData.sit()
-  g.userData = { type, wheels, driver, b, axis: 'x', dir: 1 }
+  g.userData = {
+    type,
+    brand: style.brand,
+    canBook: style.canBook,
+    wheels,
+    driver,
+    b,
+    axis: 'x',
+    dir: 1,
+  }
   return g
 }
 
 export const towers = [],
+  buildingBounds: { x: number; z: number; hx: number; hz: number }[] = [],
   people = [],
   traffic = [],
   facades = [],
@@ -1747,12 +1984,38 @@ export async function init() {
         }
       }
 
-      // Entrance canopy with recessed warm soffit
+      // Solid Ground-Floor Architectural Plinth Wall, Heavy Corner Buttresses & Entrance Portico!
+      const plinthCol = !d ? 0x8e563b : hot ? 0x2a343f : 0x1b3449
+      const trimCol = !d ? 0xf2dec0 : 0x8daec2
+      // Thick masonry/concrete perimeter skirt wrapping all 4 exterior base walls (prevents hollow look!)
+      box(f, plinthCol, 0, 1.72, -7.56, 16.45, 3.38, 0.42)
+      for (let side of [-1, 1]) {
+        box(f, plinthCol, side * 8.12, 1.72, 0, 0.42, 3.38, 15.48)
+        // Front solid wall panels flanking the recessed entrance doorway
+        box(f, plinthCol, side * 5.28, 1.72, 7.62, 5.75, 3.38, 0.42)
+        // Heavy architectural structural corner columns rising up the full building height
+        box(f, trimCol, side * 8.15, n * 1.7 + 0.17, 7.62, 0.66, n * 3.4, 0.66)
+        box(f, trimCol, side * 8.15, n * 1.7 + 0.17, -7.62, 0.66, n * 3.4, 0.66)
+        // Molded ground-floor plinth cap ledge
+        box(f, trimCol, side * 8.22, 3.44, 0, 0.56, 0.2, 15.72)
+      }
+      box(f, trimCol, 0, 3.44, -7.66, 16.72, 0.2, 0.56)
+      // Raised sandstone entrance threshold step + recessed warm soffit canopy
+      box(f, 0xd8cdb8, 0, 0.24, 8.2, 5.2, 0.22, 1.35)
       box(f, cream, 0, 3.36, 8.05, 7.2, 0.34, 2.65)
       box(f, 0x1e364a, 0, 3.18, 8.05, 6.8, 0.08, 2.4)
+      // 100% Solid Building Wall Physics Colliders (matches full exterior wall + corner buttresses + lift shaft!)
       world.createCollider(
-        R.ColliderDesc.cuboid(8, 2, 7.5).setTranslation(x, 2, z),
+        R.ColliderDesc.cuboid(8.36, 6, 7.98).setTranslation(x, 4, z),
       )
+      buildingBounds.push({ x, z, hx: 8.36, hz: 7.98 })
+      if (d) {
+        // Solid collider for protruding panoramic glass lift column
+        world.createCollider(
+          R.ColliderDesc.cuboid(1.42, 6, 0.85).setTranslation(x - 5, 4, z + 8.35),
+        )
+        buildingBounds.push({ x: x - 5, z: z + 8.35, hx: 1.42, hz: 0.85 })
+      }
     }
 
     for (let j of [-1, 1])
@@ -1976,28 +2239,54 @@ export async function init() {
   batch(streets, false)
   world.step()
 
-  for (let i = 0; i < 36; i++) {
-    let type = ['Taxi', 'Bike', 'Car', 'Taxi', 'Car', 'Bike'][i % 6]
-    let m = car(city, type)
+  // Authentic Kolkata Fleet Mix: Yellow Taxi, Rapido, Uber, Ola, Yatri Sathi, Uber Moto, Street Bike & Private Cars!
+  const kolkataFleet: [string, string][] = [
+    ['Taxi', 'Yellow Taxi'],
+    ['Bike', 'Rapido'],
+    ['Car', 'Uber'],
+    ['Car', 'Yatri Sathi'],
+    ['Car', 'Ola'],
+    ['Bike', 'Uber Moto'],
+    ['Taxi', 'Yellow Taxi'],
+    ['Bike', 'Rapido'],
+    ['Car', 'Private Car'],
+    ['Bike', 'Street Bike'],
+    ['Car', 'Uber'],
+    ['Taxi', 'Yellow Taxi'],
+  ]
+  for (let i = 0; i < 48; i++) {
+    let [type, brandKey] = kolkataFleet[i % kolkataFleet.length]
+    let m = car(city, type, brandKey)
     if (i === 0) {
-      m.position.set(-3, 0, 16)
-      m.userData.axis = 'x'
-      m.userData.dir = -1
-    } else if (i === 1) {
-      m.position.set(4, 0, 20)
+      // Iconic Kolkata Yellow Taxi stand right along College Street curb
+      m.position.set(-5.2, 0, 14.2)
+      m.rotation.y = Math.PI / 2
       m.userData.axis = 'x'
       m.userData.dir = 1
-    } else if (i < 22) {
+      m.userData.stand = true
+    } else if (i === 1) {
+      // Iconic bright yellow-black Rapido Bike Taxi stand right beside the curb
+      m.position.set(3.8, 0, 14.1)
+      m.rotation.y = -Math.PI / 2
+      m.userData.axis = 'x'
+      m.userData.dir = -1
+      m.userData.stand = true
+    } else if (i === 2) {
+      // Live Uber cab cruising down College Street
+      m.position.set(-14, 0, 20.2)
+      m.userData.axis = 'x'
+      m.userData.dir = 1
+    } else if (i < 28) {
       const dir = i % 2 ? 1 : -1
       const laneZ = 18 + 36 * (((i + 3) % 7) - 3) + (dir > 0 ? 2.2 : -2.2)
-      const startX = ((i * 71) % 340) - 170
+      const startX = ((i * 53) % 340) - 170
       m.position.set(startX, 0, laneZ)
       m.userData.axis = 'x'
       m.userData.dir = dir
     } else {
       const dir = i % 2 ? 1 : -1
-      const laneX = 18 + 36 * (((i - 22) % 7) - 3) + (dir > 0 ? -2.2 : 2.2)
-      const startZ = ((i * 67) % 340) - 170
+      const laneX = 18 + 36 * (((i - 28) % 7) - 3) + (dir > 0 ? -2.2 : 2.2)
+      const startZ = ((i * 59) % 340) - 170
       m.position.set(laneX, 0, startZ)
       m.userData.axis = 'z'
       m.userData.dir = dir
@@ -2008,81 +2297,264 @@ export async function init() {
 
 const cuboids = new Map()
 export function allowed(x, z, r) {
+  if (Math.hypot(x, z) >= 247 - r) return false
+  // Fast deterministic solid building wall check (zero tunneling even at high speed!)
+  for (let i = 0; i < buildingBounds.length; i++) {
+    const b = buildingBounds[i]
+    if (Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r) {
+      return false
+    }
+  }
   let shape = cuboids.get(r)
   if (!shape) {
     shape = new R.Cuboid(r, 1, r)
     cuboids.set(r, shape)
   }
-  return (
-    Math.hypot(x, z) < 247 - r &&
-    !world.intersectionWithShape(
-      { x, y: 1, z },
-      { x: 0, y: 0, z: 0, w: 1 },
-      shape,
-    )
+  return !world.intersectionWithShape(
+    { x, y: 1, z },
+    { x: 0, y: 0, z: 0, w: 1 },
+    shape,
   )
 }
 
+// ---- High-Security Reinforced Interior Element Storage Vault ----
 const shell = group(room)
-const labFloorMesh = box(shell, 0x3b5468, 0, -0.1, 0, 14, 0.2, 14)
+const labFloorMesh = box(shell, 0x3b5468, 0, -0.1, 0, 14.4, 0.24, 14.4)
 labFloorMesh.material = new T.MeshStandardMaterial({
   map: labFloor,
-  roughness: 0.28,
-  metalness: 0.28,
+  roughness: 0.26,
+  metalness: 0.3,
 })
-box(shell, 0x101d2c, 0, 5.2, 0, 14, 0.3, 14)
+labFloorMesh.userData.noBatch = true
+
+// Hazard safety border around the central Element Storage Bay floor
+const hazardMat = new T.MeshStandardMaterial({
+  map: hazardTex,
+  roughness: 0.45,
+  metalness: 0.18,
+})
+for (const [hx, hz, hw, hd] of [
+  [0, -4.15, 4.6, 0.32],
+  [0, 0.15, 4.6, 0.32],
+  [-2.15, -2.0, 0.32, 4.6],
+  [2.15, -2.0, 0.32, 4.6],
+]) {
+  const hm = new T.Mesh(new T.BoxGeometry(hw, 0.03, hd), hazardMat)
+  hm.position.set(hx, 0.025, hz)
+  hm.receiveShadow = true
+  hm.userData.noBatch = true
+  shell.add(hm)
+}
+
+// Solid Coffered Structural Ceiling with Steel Beams & Recessed Skylight Panels
+box(shell, 0x0d1926, 0, 5.25, 0, 14.8, 0.42, 14.8)
+for (let bx of [-4.4, 0, 4.4]) {
+  box(shell, 0x1b2e40, bx, 4.94, 0, 0.36, 0.26, 13.8)
+}
+for (let bz of [-4.2, 0.4, 4.6]) {
+  box(shell, 0x1b2e40, 0, 4.94, bz, 13.8, 0.26, 0.36)
+}
 for (let lx of [-3.4, 0, 3.4]) {
   for (let lz of [-3.2, 2.2]) {
     box(shell, 0x9cfdf4, lx, 5.02, lz, 2.2, 0.05, 1.0)
   }
 }
 
+const vaultWallMat = new T.MeshStandardMaterial({
+  map: vaultWallTex,
+  bumpMap: vaultWallBump,
+  bumpScale: 0.16,
+  roughness: 0.48,
+  metalness: 0.34,
+})
+const telemetryMat = new T.MeshBasicMaterial({
+  map: telemetryTex,
+  toneMapped: false,
+})
+
+const vaultAccentMats: T.MeshBasicMaterial[] = []
+function makeAccentStrip(
+  parent: T.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+) {
+  const mat = new T.MeshBasicMaterial({ color: 0x2df0e5 })
+  vaultAccentMats.push(mat)
+  const m = new T.Mesh(cube, mat)
+  m.scale.set(w, h, d)
+  m.position.set(x, y, z)
+  m.userData.noBatch = true
+  parent.add(m)
+  return m
+}
+
 export const posters = []
 for (let i = 0; i < 4; i++) {
   let p = group(shell)
   p.rotation.y = (i * Math.PI) / 2
-  box(p, 0x1e384e, 0, 2.5, -7, 14, 5, 0.3)
-  box(p, 0x2df0e5, 0, 4.72, -6.75, 14, 0.08, 0.12)
-  box(p, 0x2df0e5, 0, 0.56, -6.78, 14, 0.04, 0.08)
-  box(p, steel, 0, 0.26, -6.8, 14, 0.46, 0.16)
-  box(p, 0x132434, -6.7, 2.5, -6.7, 0.5, 5, 0.5)
+  // Thick solid textured armored vault wall (0.72m deep — zero clipping or light leak!)
+  const wallMesh = new T.Mesh(new T.BoxGeometry(14.4, 5.2, 0.72), vaultWallMat)
+  wallMesh.position.set(0, 2.55, -7.02)
+  wallMesh.receiveShadow = true
+  wallMesh.userData.noBatch = true
+  p.add(wallMesh)
+
+  // Glowing perimeter vault LED strips + armored steel baseboard + reinforced pilasters
+  makeAccentStrip(p, 0, 4.76, -6.62, 13.6, 0.08, 0.09)
+  makeAccentStrip(p, 0, 0.58, -6.63, 13.6, 0.05, 0.07)
+  box(p, 0x273e52, 0, 0.27, -6.58, 13.8, 0.54, 0.22)
+  // Heavy angled corner vault buttress
+  box(p, 0x132536, -6.52, 2.55, -6.52, 0.88, 5.1, 0.88)
+  box(p, 0x45637a, -6.12, 2.55, -6.12, 0.14, 5.1, 0.14)
+
+  if (i === 0) {
+    // BACK ELEMENT STORAGE WALL (directly behind the specimen vault pedestal!)
+    // Sculpted Armored Containment Blast-Arch Alcove
+    box(p, 0x102030, 0, 2.55, -6.48, 5.6, 4.8, 0.36)
+    for (let sx of [-2.65, 2.65]) {
+      box(p, 0x2b465e, sx, 2.55, -6.28, 0.52, 4.9, 0.58)
+      // Vertical glowing Cryo-Coolant Containment Pipe + Glass Jacket
+      const tubeCore = makeAccentStrip(p, sx * 0.78, 2.5, -6.26, 0.16, 3.85, 0.16)
+      tubeCore.scale.set(0.14, 3.8, 0.14)
+      const tubeGlass = new T.Mesh(
+        new T.CylinderGeometry(0.17, 0.17, 3.9, 12),
+        new T.MeshPhysicalMaterial({
+          color: 0xbef5ff,
+          transparent: true,
+          opacity: 0.28,
+          roughness: 0.08,
+        }),
+      )
+      tubeGlass.position.set(sx * 0.78, 2.5, -6.26)
+      tubeGlass.userData.noBatch = true
+      p.add(tubeGlass)
+      for (let cy of [0.65, 2.5, 4.35]) {
+        cyl(p, gold, sx * 0.78, cy, -6.26, 0.38, 0.16, 0.38)
+      }
+    }
+    // Armored overhead Vault Header Beam + Backlit Containment Label
+    box(p, 0x233b50, 0, 4.64, -6.24, 5.8, 0.44, 0.56)
+    sign(
+      p,
+      'ELEMENT CONTAINMENT VAULT',
+      0,
+      4.64,
+      -5.94,
+      4.4,
+      0.34,
+      '#061726',
+      '#6effe4',
+      384,
+    )
+    // Recessed Glowing Spectroscopy Telemetry Monitor on left flank of storage wall
+    box(p, 0x102030, -4.55, 2.65, -6.48, 2.35, 1.85, 0.24)
+    const mon = new T.Mesh(new T.PlaneGeometry(2.1, 1.6), telemetryMat)
+    mon.position.set(-4.55, 2.65, -6.34)
+    mon.userData.noBatch = true
+    p.add(mon)
+  } else if (i === 1 || i === 3) {
+    // SIDE STORAGE WALLS: Reinforced Specimen Locker Cabinets flanking the Lab Poster!
+    for (let sx of [-4.65, 4.65]) {
+      box(p, 0x162b3d, sx, 1.75, -6.28, 1.85, 3.4, 0.62)
+      box(p, 0x2a455c, sx, 3.52, -6.24, 1.96, 0.16, 0.7)
+      // Glowing tinted sample cabinet glass door + chrome handle
+      const cabGlass = new T.Mesh(
+        new T.PlaneGeometry(1.48, 2.45),
+        new T.MeshPhysicalMaterial({
+          color: 0x3ad6e8,
+          emissive: 0x0b3a4a,
+          emissiveIntensity: 0.45,
+          transparent: true,
+          opacity: 0.36,
+          roughness: 0.1,
+        }),
+      )
+      cabGlass.position.set(sx, 1.9, -5.95)
+      cabGlass.userData.noBatch = true
+      p.add(cabGlass)
+      for (let sy of [1.2, 1.9, 2.6]) {
+        box(p, 0x456b82, sx, sy, -6.18, 1.44, 0.06, 0.36)
+        cyl(p, 0x58ffdc, sx - 0.35, sy + 0.18, -6.16, 0.14, 0.28, 0.14)
+        cyl(p, 0xffc857, sx + 0.32, sy + 0.16, -6.16, 0.14, 0.24, 0.14)
+      }
+      box(p, chrome, sx + 0.68, 1.85, -5.92, 0.05, 0.42, 0.08)
+    }
+  }
+
   let m = sign(
     p,
     'LAB',
-    i === 0 || i === 2 ? -3.5 : 0,
-    2.74,
-    -6.76,
-    i % 2 ? 9 : 5,
-    2.7,
+    i === 0 ? 0 : i === 2 ? -3.4 : 0,
+    i === 0 ? 2.68 : 2.74,
+    i === 0 ? -6.26 : -6.58,
+    i === 0 ? 3.55 : i % 2 ? 6.6 : 4.8,
+    i === 0 ? 2.45 : 2.65,
     '#081e33',
     '#6effe4',
     512,
   )
   posters.push(m)
-  if (!(i % 2)) {
-    box(p, steel, 2, 1.94, -6.69, 3.35, 3.9, 0.32)
-    box(p, dark, 2, 1.9, -6.48, 0.09, 3.8, 0.06)
-    sign(p, i ? 'STREET' : 'LIFT', 2, 4.18, -6.58, 3, 0.62, '#082035', '#70ffe6', 256)
+  if (i === 2) {
+    // Reinforced Street Exit / Lift Blast Doors on front entry wall
+    box(p, 0x263f54, 2.2, 1.98, -6.5, 3.65, 4.0, 0.42)
+    box(p, steel, 2.2, 1.94, -6.34, 3.25, 3.82, 0.22)
+    box(p, dark, 2.2, 1.9, -6.2, 0.09, 3.8, 0.08)
+    sign(p, 'STREET / LIFT', 2.2, 4.22, -6.35, 3.2, 0.6, '#082035', '#70ffe6', 256)
+  } else if (i === 0) {
+    // Compact lift control keypad console on right flank of back storage wall
+    box(p, 0x162b3d, 4.55, 2.0, -6.38, 2.2, 3.8, 0.42)
+    box(p, steel, 4.55, 1.94, -6.22, 1.86, 3.55, 0.16)
+    box(p, dark, 4.55, 1.9, -6.12, 0.08, 3.5, 0.06)
+    sign(p, 'LIFT', 4.55, 4.18, -6.28, 2.1, 0.56, '#082035', '#70ffe6', 256)
   }
 }
-cyl(shell, 0x142231, 0, 0.59, -2, 1.92, 1.18, 1.92)
-cyl(shell, 0x2de8dc, 0, 1.2, -2, 2.04, 0.09, 2.04)
-cyl(shell, 0x2de8dc, 0, 0.06, -2, 2.25, 0.06, 2.25)
+
+// Heavy Armored Octagonal Element Storage Pedestal Console
+cyl(shell, 0x142434, 0, 0.58, -2, 2.15, 1.16, 2.15)
+cyl(shell, 0x243e54, 0, 0.18, -2, 2.46, 0.34, 2.46)
+cyl(shell, gold, 0, 1.18, -2, 2.12, 0.07, 2.12)
+cyl(shell, 0x2de8dc, 0, 1.24, -2, 1.98, 0.06, 1.98)
+makeAccentStrip(shell, 0, 0.62, -0.94, 0.9, 0.14, 0.12)
 batch(shell, false)
 
 const labHalo = new T.Mesh(
-  new T.TorusGeometry(1.16, 0.024, 8, 42),
-  new T.MeshBasicMaterial({ color: 0x45fff0, transparent: true, opacity: 0.62 }),
+  new T.TorusGeometry(1.22, 0.028, 8, 42),
+  new T.MeshBasicMaterial({ color: 0x45fff0, transparent: true, opacity: 0.66 }),
 )
 labHalo.rotation.x = Math.PI / 2
 labHalo.position.set(0, 1.32, -2)
 const labHalo2 = new T.Mesh(
-  new T.TorusGeometry(0.92, 0.016, 8, 36),
-  new T.MeshBasicMaterial({ color: 0xffcc58, transparent: true, opacity: 0.55 }),
+  new T.TorusGeometry(0.96, 0.018, 8, 36),
+  new T.MeshBasicMaterial({ color: 0xffcc58, transparent: true, opacity: 0.6 }),
 )
 labHalo2.rotation.x = Math.PI / 2
-labHalo2.position.set(0, 1.56, -2)
-room.add(labHalo, labHalo2)
+labHalo2.position.set(0, 1.62, -2)
+// Translucent Holographic Containment Glass Cylinder around the stored specimen
+const vaultShield = new T.Mesh(
+  new T.CylinderGeometry(1.16, 1.16, 2.2, 24, 1, true),
+  new T.MeshBasicMaterial({
+    color: 0x45fff0,
+    transparent: true,
+    opacity: 0.11,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  }),
+)
+vaultShield.position.set(0, 2.34, -2)
+room.add(labHalo, labHalo2, vaultShield)
+
+export function themeVault(accentHex: number, alert = false) {
+  const col = alert ? 0xff4532 : accentHex
+  for (const m of vaultAccentMats) m.color.setHex(col)
+  ;(labHalo.material as T.MeshBasicMaterial).color.setHex(col)
+  ;(vaultShield.material as T.MeshBasicMaterial).color.setHex(col)
+  ;(vaultShield.material as T.MeshBasicMaterial).opacity = alert ? 0.18 : 0.1
+}
 
 export const jar = group(room, 0, 1.25, -2),
   fluid = cyl(jar, 0x1bafcc, 0, 0.39, 0, 0.76, 0.75, 0.76)

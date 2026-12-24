@@ -13,9 +13,20 @@ import {
   UPGRADES,
 } from './stories'
 import { Radar } from './radar'
-import { pursue, chase, adapt, drawCity, calmPatrol, animateWater, officer } from './city'
+import {
+  pursue,
+  reinforcePatrol,
+  chase,
+  adapt,
+  drawCity,
+  calmPatrol,
+  animateWater,
+  officers,
+  nearestOfficerDist,
+} from './city'
 import { profile } from './exhibits'
-import { overhead, vessel, animateEnvironment } from './world'
+import { overhead, vessel, animateEnvironment, themeVault } from './world'
+import { emitVfx, stepVfx, popups, pushPopup, prunePopups } from './vfx'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { cases, shops } from './cases'
@@ -61,7 +72,7 @@ import {
   acceptIncomingInvite,
   declineIncomingInvite,
 } from './auth'
-import { note, fanfare, audio, mute, music, driveSound } from './audio'
+import { note, fanfare, audio, mute, music, driveSound, sirenPulse, sfx } from './audio'
 import './style.css'
 function logoMark(size = 76, animated = false) {
   return (
@@ -318,6 +329,8 @@ function claimContract(c) {
   save.xp += c.reward
   persist()
   fanfare('contract')
+  emitVfx(pos, 'unlock', !!inside)
+  pushPopup('★ +' + c.reward + ' ◆ CONTRACT', 'gold', now)
   inform('★ Claimed ' + c.title + ' • +' + c.reward + ' pts')
   draw()
 }
@@ -330,6 +343,8 @@ function buyUpgrade(u) {
   save.xp += 35
   persist()
   fanfare('upgrade')
+  emitVfx(pos, 'unlock', !!inside)
+  pushPopup('◈ ' + u.name.toUpperCase() + ' LV.' + (tier + 1), 'info', now)
   inform('◈ Installed ' + u.name + ' Lv.' + (tier + 1))
   draw()
 }
@@ -339,6 +354,8 @@ function medkit() {
   save.hp = 100
   persist()
   fanfare('upgrade')
+  emitVfx(pos, 'medkit', !!inside)
+  pushPopup('♥ 100 HP RESTORED', 'good', now)
   inform('♥ Field Medkit applied • 100 HP')
   draw()
 }
@@ -447,6 +464,11 @@ let modal = 'intro',
   timer = 20,
   phase = 0.36,
   heat = 0,
+  heatMax = 34,
+  wantedStars = 0,
+  chaseTimer = 0,
+  hijackRide: any = null,
+  lastVfxTick = 0,
   ride,
   job,
   fx = '',
@@ -681,6 +703,9 @@ function finishOp() {
     save.op = false
     route()
     persist()
+    sfx('escape')
+    emitVfx({ x: 0, y: 1.1, z: -2 }, 'escape', true)
+    pushPopup('★ +150 ◆ RECORD RESTORED!', 'gold', now)
     show('safe')
   })
 }
@@ -762,7 +787,14 @@ function orderDish(shopName: string, dish: { name: string; price: number; energy
       if (dish.buffSec) buff = Math.max(buff, now + dish.buffSec)
       persist()
       fanfare('upgrade')
+      sfx('eat')
+      emitVfx(pos, 'eat', false)
       const gained = save.hp - before
+      pushPopup(
+        '+' + (gained || dish.energy) + ' ♥ ENERGY' + (dish.buffSec ? ' ⚡' : ''),
+        'good',
+        now,
+      )
       inform(
         'Enjoyed ' +
           dish.name +
@@ -802,6 +834,17 @@ function floor(l) {
     r = cases.find((r) => r[4] === a || r[6] === a)
   tag.userData.write(a || 'ARCHIVE')
   fluid.material.color.set([0x25bfc7, 0xe79530, 0x9164ed][l % 3])
+  const gType = String(inside.groupBlock || '').toLowerCase()
+  const vaultAccent = inside.gas
+    ? 0x29ecff
+    : gType.includes('alkali') || gType.includes('halogen')
+      ? 0xff8a3d
+      : gType.includes('metal')
+        ? 0x5be8c8
+        : 0x45fff0
+  const dOp = rescue()
+  const isOpAlert = !!(save.op && !dOp.picked && inside === dOp.from && l === dOp.at)
+  themeVault(vaultAccent, isOpAlert)
   let info = profile(inside, l)
   vessel(info[1], a)
   function wrap(text) {
@@ -839,6 +882,16 @@ function entry() {
   }
   let t = closeTower
   fanfare('unlock')
+  emitVfx(pos, 'unlock', false)
+  pushPopup('◈ ' + t.symbol + ' VAULT UNLOCKED', 'info', now)
+  if (heat > 0) {
+    heat = 0
+    wantedStars = 0
+    chaseTimer = 0
+    hijackRide = null
+    calmPatrol()
+    pushPopup('★ LOST POLICE INSIDE TOWER', 'gold', now)
+  }
   act('Gate clearance', () => {
     inside = t
     floor(0)
@@ -860,11 +913,15 @@ function collect(a = inside.items[level]) {
   }
   const cost = save.op && a === rescue().item ? 10 : 7
   drainEnergy(cost)
+  sfx('scan')
+  emitVfx({ x: 0, y: 1.15, z: -2 }, 'scan', true)
   act(
     'Scanning sample',
     () => {
       exposed = a
       timer = scannerDuration()
+      emitVfx({ x: 0, y: 1.2, z: -2 }, 'scan', true, 1.3)
+      pushPopup('⚛ ' + a + ' CAPTURED', 'info', now)
       route()
       show('scan')
     },
@@ -886,6 +943,9 @@ function seal() {
   save.xp = (save.xp || 0) + 15
   persist()
   fanfare('unlock')
+  sfx('seal')
+  emitVfx(pos, 'seal', !!inside)
+  pushPopup('▣ ' + sealedItem + ' SEALED +15 XP', 'good', now)
   checkContracts()
   route()
   bagAnim = { start: now, len: 1.65, item: sealedItem }
@@ -945,6 +1005,8 @@ function solve(r) {
   checkContracts()
   route()
   fx = r[10]
+  emitVfx(pos, (r[10] as any) || 'solve', !!inside, 1.3)
+  pushPopup('★ +' + earned + ' ◆ CASE SOLVED!', 'gold', now)
   act(
     'Analysing evidence',
     () => {
@@ -992,7 +1054,9 @@ function travel(t) {
   book = ''
   target = t
   let cab = traffic.find(
-    (m) => m.userData.type === vehicle && dist(m.position.x, m.position.z) < 6,
+    (m) =>
+      (m.userData.brand === vehicle || m.userData.type === vehicle) &&
+      dist(m.position.x, m.position.z) < 7.5,
   )
   if (cab) {
     let x0 = cab.position.x,
@@ -1001,14 +1065,17 @@ function travel(t) {
       roadX = t.x + (x0 < t.x ? -18 : 18),
       zend = t.z + 16
     ride = cab
+    hijackRide = null
     drone = false
     first = false
+    emitVfx(pos, 'unlock', false)
+    pushPopup('🚕 BOOKED ' + vehicle.toUpperCase() + ' (−' + fare + ' ◆)', 'info', now)
     act(
       vehicle + ' • ' + t.name,
       () => {
         ride = null
         place(t)
-        inform('Arrived at ' + t.name)
+        inform('Arrived at ' + t.name + ' via ' + vehicle)
       },
       7,
     )
@@ -1024,14 +1091,48 @@ function travel(t) {
     vehicle + ' • Kolkata',
     () => {
       place(t)
-      inform('Arrived at ' + t.name)
+      inform('Arrived at ' + t.name + ' via ' + vehicle)
     },
     3,
   )
 }
+function hijackShout(brand: string) {
+  if (brand === 'Rapido') return 'Rapido Captain • Hey! My bike! Calling Kolkata Police!'
+  if (brand === 'Yellow Taxi') return 'Yellow Taxi Dada • Police! Someone hijacked my taxi!'
+  if (brand === 'Uber' || brand === 'Uber Moto') return brand + ' Driver • SOS sent! Kolkata Police alerted!'
+  if (brand === 'Ola') return 'Ola Driver • Stop! Calling Kolkata Police!'
+  if (brand === 'Yatri Sathi') return 'Yatri Sathi Driver • Emergency alert to Kolkata Police!'
+  return 'Driver • Hey! Stop! Kolkata Police are on the way!'
+}
+function dismountFineAmount() {
+  if (save.school || heat <= 0) return 0
+  const pd = nearestOfficerDist(pos)
+  if (pd < 24) return wantedStars >= 2 ? 30 : 20
+  return save.upgrades?.scrambler ? 8 : 12
+}
+function safePlaceOnFoot() {
+  let placed = false
+  for (let rad of [2.6, 3.8, 4.8]) {
+    for (let i = 0; i < 8; i++) {
+      let x = pos.x + rad * Math.sin(i * 0.785),
+        z = pos.z + rad * Math.cos(i * 0.785)
+      if (allowed(x, z, 0.44)) {
+        pos.set(x, 0, z)
+        placed = true
+        break
+      }
+    }
+    if (placed) break
+  }
+}
 function mount(m) {
   let hijack = !save.school
+  const brand = m.userData.brand || m.userData.type
   drainEnergy(4)
+  if (hijack) {
+    sfx('hijack')
+    emitVfx(m.position, 'hijack', false)
+  }
   act(hijack ? 'Hijack' : 'Borrow', () => {
     ride = m
     carHeading = yaw = -m.rotation.y + Math.PI
@@ -1040,46 +1141,110 @@ function mount(m) {
     pitch = 0.25
     camReady = false
     if (hijack) {
-      heat = save.upgrades?.scrambler ? 17 : 35
-      pursue(pos)
+      wantedStars = wantedStars >= 1 ? 2 : 1
+      heatMax = save.upgrades?.scrambler ? 20 : wantedStars >= 2 ? 42 : 34
+      heat = heatMax
+      chaseTimer = 0
+      hijackRide = m
+      pursue(pos, wantedStars)
+      emitVfx(pos, 'hijack', false)
+      pushPopup(
+        '🚨 WANTED ' + (wantedStars >= 2 ? '★★' : '★') + ' · KOLKATA POLICE!',
+        'bad',
+        now,
+      )
       inform(
         save.upgrades?.scrambler
-          ? 'Scrambler active • reduced patrol trace!'
-          : 'Driver • Hey! Bring that back!',
+          ? 'Scrambler active • reduced Kolkata Police trace!'
+          : hijackShout(brand),
       )
+    } else {
+      hijackRide = null
+      pushPopup('✓ BORROWED ' + brand.toUpperCase(), 'info', now)
     }
     m.userData.driver.visible = false
     m.userData.agent = true
+    m.userData.stand = false
   })
   job.vehicle = m
   job.startX = m.userData.driver.position.x
 }
-function exit() {
+function exit(fromPoliceBust = false) {
   if (!ride) return
+  const leavingRide = ride
+  const brand = leavingRide.userData.brand || leavingRide.userData.type
+  const wasHijacked = !save.school && (leavingRide === hijackRide || heat > 0)
+  if (fromPoliceBust) {
+    leavingRide.userData.park = false
+    leavingRide.userData.agent = false
+    leavingRide.userData.b.rotation.z = 0
+    safePlaceOnFoot()
+    leavingRide.userData.driver.visible = true
+    ride = null
+    hijackRide = null
+    camReady = false
+    draw()
+    return
+  }
   act('Dismount', () => {
     if (!ride) return
     ride.userData.park = true
     ride.userData.agent = false
     ride.userData.b.rotation.z = 0
-    let placed = false
-    for (let rad of [2.6, 3.8]) {
-      for (let i = 0; i < 8; i++) {
-        let x = pos.x + rad * Math.sin(i * 0.785),
-          z = pos.z + rad * Math.cos(i * 0.785)
-        if (allowed(x, z, 0.44)) {
-          pos.set(x, 0, z)
-          placed = true
-          break
-        }
-      }
-      if (placed) break
-    }
+    safePlaceOnFoot()
     ride.userData.driver.visible = true
     ride = null
+    hijackRide = null
     camReady = false
-    if (heat > 4) {
-      heat = 4
-      inform('Vehicle returned • patrol standing down')
+    if (wasHijacked && heat > 0) {
+      const pd = nearestOfficerDist(pos)
+      if (pd < 24) {
+        // Police were right behind when dismounting -> full traffic challan & impound!
+        const fine = Math.min(save.pts, wantedStars >= 2 ? 30 : 20)
+        if (fine > 0) {
+          save.pts -= fine
+          persist()
+        }
+        drainEnergy(8)
+        heat = 0
+        wantedStars = 0
+        chaseTimer = 0
+        calmPatrol()
+        sfx('fine')
+        emitVfx(pos, 'fine', false)
+        pushPopup(
+          fine > 0 ? '🚨 −' + fine + ' ◆ SURRENDER FINE' : '🚨 VEHICLE IMPOUNDED',
+          'bad',
+          now,
+        )
+        inform(
+          fine > 0
+            ? '🚨 Kolkata Police Challan • −' + fine + ' pts (Caught abandoning ' + brand + ')'
+            : '🚨 Kolkata Police recovered ' + brand + '!',
+        )
+      } else {
+        // Dismounted mid-chase -> penalty points deducted & brief foot-chase cooldown!
+        const pen = Math.min(save.pts, save.upgrades?.scrambler ? 8 : 12)
+        if (pen > 0) {
+          save.pts -= pen
+          persist()
+        }
+        heat = Math.min(heat, 8)
+        sfx('fine')
+        emitVfx(pos, 'hijack', false)
+        pushPopup(
+          pen > 0 ? '⚠ −' + pen + ' ◆ DISMOUNT FINE' : '⚠ CHASE ACTIVE — RUN!',
+          'warn',
+          now,
+        )
+        inform(
+          pen > 0
+            ? '⚠ Abandoned ' + brand + ' during chase • −' + pen + ' pts fine — lose the patrol!'
+            : '⚠ Abandoned ' + brand + ' — lose the Kolkata Police patrol!',
+        )
+      }
+    } else {
+      emitVfx(pos, 'dust', false)
     }
   })
 }
@@ -1097,7 +1262,15 @@ function nearby() {
       show('quiz')
     })
   if (ride) {
-    add('Get out', exit)
+    const fine = dismountFineAmount()
+    const pd = nearestOfficerDist(pos)
+    const label =
+      fine > 0
+        ? pd < 24
+          ? 'Surrender (−' + fine + ' pts)'
+          : 'Dismount (−' + fine + ' pts)'
+        : 'Get out'
+    add(label, () => exit(false))
     return
   }
   if (inside) {
@@ -1148,9 +1321,10 @@ function nearby() {
     .filter((m) => m.position.distanceTo(pos) < 5.9)
     .sort((a, b) => a.position.distanceTo(pos) - b.position.distanceTo(pos))[0]
   if (m) {
-    let type = m.userData.type
-    add((save.school ? 'Borrow ' : 'Hijack ') + type, () => mount(m))
-    if (type !== 'Car' && !m.userData.park) add('Book ' + type, () => map(type))
+    let label = m.userData.brand || m.userData.type
+    add((save.school ? 'Borrow ' : 'Hijack ') + label, () => mount(m))
+    if (m.userData.canBook && !m.userData.park)
+      add('Book ' + label, () => map(label))
   }
 }
 function map(type = '') {
@@ -3321,6 +3495,10 @@ function panel() {
                         notifiedContracts = new Set()
                         exposed = ''
                         heat = 0
+                        wantedStars = 0
+                        chaseTimer = 0
+                        hijackRide = null
+                        calmPatrol()
                         resetConfirm = false
                         persist()
                         route()
@@ -3452,7 +3630,13 @@ function draw() {
             >
               ♥ {save.hp}
             </span>{' '}
-            {heat > 0 ? '★' : ''}
+            {heat > 0 ? (
+              <span className="wanted-stars">
+                {'★'.repeat(Math.max(1, wantedStars))}
+              </span>
+            ) : (
+              ''
+            )}
           </div>
           <nav>
             {b('Map', () => map(), !!inside)}
@@ -3478,6 +3662,42 @@ function draw() {
             }, false, 'primary')}
             {b('Decline', declineIncomingInvite)}
           </div>
+        </div>
+      )}
+      {!modal && !job && heat > 0 && !inside && !drone && (() => {
+        const pd = nearestOfficerDist(pos)
+        const escaping = pd > 46
+        const pct = Math.max(0, Math.min(100, (heat / Math.max(1, heatMax)) * 100))
+        return (
+          <>
+            <div className="chase-vignette" aria-hidden="true" />
+            <div className={'wanted-banner' + (escaping ? ' escaping' : '')}>
+              <div className="wanted-head">
+                <span className="wanted-badge">
+                  🚨 KOLKATA POLICE · {'★'.repeat(Math.max(1, wantedStars))}
+                </span>
+                <span className="wanted-meta">
+                  {escaping
+                    ? 'ESCAPING · ' + Math.ceil(heat) + 's'
+                    : Number.isFinite(pd)
+                      ? 'PURSUIT ' + Math.round(pd) + 'm · ' + Math.ceil(heat) + 's'
+                      : 'SEARCHING · ' + Math.ceil(heat) + 's'}
+                </span>
+              </div>
+              <div className="wanted-track">
+                <div className="wanted-fill" style={{ width: pct + '%' }} />
+              </div>
+            </div>
+          </>
+        )
+      })()}
+      {popups.length > 0 && (
+        <div className="vfx-popups" aria-live="polite">
+          {popups.map((p) => (
+            <div key={p.id} className={'vfx-pop vfx-' + p.tone}>
+              {p.text}
+            </div>
+          ))}
         </div>
       )}
       {!modal && !job && (
@@ -3647,7 +3867,11 @@ function draw() {
                   Brake
                 </button>
                 <small className="mph">
-                  {Math.floor(Math.abs(speed) * 3.6)} KM/H
+                  <span className="ride-brand">
+                    {ride.userData.type === 'Bike' ? '🏍 ' : '🚕 '}
+                    {ride.userData.brand || ride.userData.type}
+                  </span>{' '}
+                  · {Math.floor(Math.abs(speed) * 3.6)} KM/H
                 </small>
               </>
             ) : null}
@@ -3744,6 +3968,8 @@ function leap() {
   if (!jump && !ride && !drone) {
     vy = 5 + (save.upgrades?.boots || 0) * 0.45
     drainEnergy(1)
+    sfx('jump')
+    emitVfx(pos, 'dust', !!inside)
   }
 }
 onkeydown = (e) => {
@@ -3833,9 +4059,12 @@ function hitsVehicle(x: number, z: number, pad: number, ignore: any = null) {
     const hl = (m.userData.type === 'Bike' ? 1.16 : 2.26) + pad
     if (Math.abs(lx) < hw && Math.abs(lz) < hl) return m
   }
-  const guard = officer()
-  if (guard && heat > 0 && !ride) {
-    if (Math.hypot(x - guard.x, z - guard.z) < 1.15 + pad) return { position: guard, rotation: { y: 0 }, userData: { type: 'Bike' } }
+  const guards = officers()
+  if (heat > 0 && !ride) {
+    for (const guard of guards) {
+      if (Math.hypot(x - guard.x, z - guard.z) < 1.25 + pad)
+        return { position: guard, rotation: { y: 0 }, userData: { type: 'Bike' } }
+    }
   }
   return null
 }
@@ -3904,6 +4133,18 @@ function move(dt) {
     if (shiftHeld && z > 0.2 && turbo > 4) {
       boosting = true
       turbo = Math.max(0, turbo - dt * 36)
+      if (now - lastVfxTick > 0.06) {
+        lastVfxTick = now
+        emitVfx(
+          {
+            x: pos.x - Math.sin(carHeading) * 1.4,
+            y: pos.y,
+            z: pos.z + Math.cos(carHeading) * 1.4,
+          },
+          'turbo',
+          false,
+        )
+      }
     } else {
       turbo = Math.min(100, turbo + dt * 18)
     }
@@ -3946,7 +4187,8 @@ function move(dt) {
     r = ride ? (ride.userData.type === 'Bike' ? 1.12 : 2.18) : 0.44
   let ok = (nx, nz) => {
     if (inside) {
-      if (Math.max(Math.abs(nx), Math.abs(nz)) >= 5.95 || Math.hypot(nx, nz + 2) <= 1.3)
+      // 100% Solid armored Element Vault inner walls, side cabinets, corner pillars & pedestal!
+      if (Math.max(Math.abs(nx), Math.abs(nz)) >= 5.55 || Math.hypot(nx, nz + 2) <= 1.54)
         return false
       return !hitsCharacter(nx, nz, 0.34)
     }
@@ -3995,7 +4237,16 @@ function move(dt) {
     Math.hypot(pos.x - beforeX, pos.z - beforeZ) / Math.max(0.001, dt)
   if (ride && !movedX && !movedZ && Math.abs(speed) > 4) {
     speed *= -0.22
-    note(185, 0.08, 'triangle', 0.05)
+    sfx('spark')
+    emitVfx(
+      {
+        x: pos.x + Math.sin(carHeading) * 1.4,
+        y: pos.y + 0.35,
+        z: pos.z - Math.cos(carHeading) * 1.4,
+      },
+      'spark',
+      false,
+    )
   } else if (Math.abs(speed) > 0.6 && groundSpeed < 0.05) {
     speed = 0
   }
@@ -4186,7 +4437,15 @@ function frame(ms) {
         pr.plate.rotation.x = -armSum
         pr.cup.rotation.x = -armSum - 0.36 * bite
       }
+      if (now - lastVfxTick > 0.14) {
+        lastVfxTick = now
+        emitVfx(pos, 'eat', false, 0.35)
+      }
     } else if (isScanning) {
+      if (now - lastVfxTick > 0.13) {
+        lastVfxTick = now
+        emitVfx({ x: 0, y: 1.15, z: -2 }, 'scan', !!inside, 0.35)
+      }
       // Aiming 3D Handheld Holo-Scanner with sweeping cyan volumetric laser cone at levitating specimen!
       const sweep = Math.sin(a * Math.PI * 2.5)
       const env = Math.min(1, a * 5, (1 - a) * 5)
@@ -4288,9 +4547,42 @@ function frame(ms) {
   if (!modal && !job) {
     if (!drone) move(dt)
     nearby()
-    heat = Math.max(0, heat - dt)
+    if (heat > 0) {
+      const pd = nearestOfficerDist(pos)
+      if (!inside && !drone && pd < 68) sirenPulse(pd < 24)
+      const coolMult = pd > 46 ? 2.0 : 1.0
+      heat = Math.max(0, heat - dt * coolMult)
+      if (ride && ride === hijackRide && pd < 44 && !save.upgrades?.scrambler) {
+        chaseTimer += dt
+        if (chaseTimer > 12 && wantedStars < 2) {
+          wantedStars = 2
+          heatMax = Math.max(heatMax, 40)
+          heat = Math.max(heat, 22)
+          reinforcePatrol(pos)
+          sfx('hijack')
+          pushPopup('🚨 WANTED ★★ · INTERCEPTOR DISPATCHED!', 'bad', now)
+          inform('🚨 Kolkata Police escalated to ★★ — 2nd patrol unit inbound!')
+        }
+      }
+      if (heat <= 0) {
+        wantedStars = 0
+        chaseTimer = 0
+        hijackRide = null
+        calmPatrol()
+        save.xp = (save.xp || 0) + 20
+        persist()
+        sfx('escape')
+        emitVfx(pos, 'escape', false)
+        pushPopup('★ ESCAPED KOLKATA POLICE +20 XP', 'gold', now)
+        inform('★ Clean getaway! Kolkata Police called off the pursuit (+20 XP)')
+      }
+    }
   }
   if (bagAnim && !job && !modal && !ride) {
+    if (now - lastVfxTick > 0.11) {
+      lastVfxTick = now
+      emitVfx(pos, 'seal', !!inside, 0.25)
+    }
     // Dedicated 3D "Sealing Element into Containment Bag" animation (runs after move() so upper-body & props stay crisp!):
     const ba = Math.min(1, (now - bagAnim.start) / bagAnim.len)
     const env = Math.sin(ba * Math.PI)
@@ -4343,6 +4635,8 @@ function frame(ms) {
   phase = (phase + elapsed / 3600) % 1
   light(phase, drone, inside, pos)
   animateEnvironment(now, !!inside)
+  stepVfx(dt, !!inside)
+  if (prunePopups(now) && !modal) draw()
   if (!inside) animateWater(now, phase)
   driveSound(ride ? speed : 0)
   room.visible = !!inside
@@ -4377,23 +4671,38 @@ function frame(ms) {
   if (!inside) {
     drawCity(pos, drone)
     adapt(elapsed, !modal && !job)
-    chase(pos, dt, now, heat, !modal && !job && !drone, () => {
+    chase(pos, dt, now, heat, wantedStars, !modal && !job && !drone, () => {
+      const fine = Math.min(save.pts, wantedStars >= 2 ? 35 : 25)
+      const brand = ride?.userData?.brand || ride?.userData?.type || 'vehicle'
       heat = 0
+      wantedStars = 0
+      chaseTimer = 0
       calmPatrol()
+      if (fine > 0) {
+        save.pts -= fine
+        persist()
+      }
+      drainEnergy(10)
+      sfx('fine')
+      emitVfx(pos, 'fine', false)
+      pushPopup(
+        fine > 0 ? '🚨 BUSTED · −' + fine + ' ◆ CHALLAN' : '🚨 BUSTED BY POLICE!',
+        'bad',
+        now,
+      )
       if (ride && ride.userData.agent) {
-        const fine = Math.min(save.pts, 10)
-        if (fine > 0) {
-          save.pts -= fine
-          persist()
-        }
         inform(
           fine > 0
-            ? 'Patrol • Vehicle recovered (−' + fine + ' pts).'
-            : 'Patrol • Please return the vehicle.',
+            ? '🚨 Kolkata Police Busted! −' + fine + ' pts challan • ' + brand + ' impounded.'
+            : '🚨 Kolkata Police recovered the hijacked ' + brand + '!',
         )
-        exit()
+        exit(true)
       } else {
-        inform('Patrol • Please return the vehicle.')
+        inform(
+          fine > 0
+            ? '🚨 Kolkata Police Challan • −' + fine + ' pts fine!'
+            : '🚨 Kolkata Police issued a warning!',
+        )
       }
     })
     for (let entry of people) {
@@ -4436,9 +4745,9 @@ function frame(ms) {
       const dir = m.userData.dir || (j % 2 ? 1 : -1)
       if (
         !m.userData.park &&
+        !m.userData.stand &&
         !modal &&
-        !job &&
-        !(j === 1 && now < 25)
+        !job
       ) {
         const step = dir * dt * (4.2 + (j % 4))
         const nx = axis === 'x' ? p.x + step : p.x
@@ -4470,7 +4779,7 @@ function frame(ms) {
           m.userData.wheels.forEach((w) => (w.rotation.x += dt * 10))
         }
       }
-      if (!m.userData.park) {
+      if (!m.userData.park && !m.userData.stand) {
         m.rotation.y = axis === 'x' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI
       }
     }
@@ -4560,7 +4869,7 @@ function frame(ms) {
         const qy = pivot.y - d.y * k
         const qz = pivot.z - d.z * k
         const blocked = inside
-          ? Math.max(Math.abs(qx), Math.abs(qz)) > 6.0 || qy < 0.68 || qy > 4.45
+          ? Math.max(Math.abs(qx), Math.abs(qz)) > 5.45 || qy < 0.68 || qy > 4.42
           : qy < 0.72 || !allowed(qx, qz, 0.58)
         if (blocked) {
           clearLen = Math.max(1.05, k - 0.32)

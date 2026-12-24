@@ -133,6 +133,161 @@ export const grassTex = tile((c, n) => {
 }, 256)
 grassTex.repeat.set(3, 3)
 
+// High-detail armored interior Element Vault wall diffuse + bump + telemetry + hazard stripes
+export const vaultWallTex = tile((c, n) => {
+  // Architectural brushed titanium-slate wall with recessed panel seams & subtle periodic hex pattern
+  const bg = c.createLinearGradient(0, 0, 0, n)
+  bg.addColorStop(0, '#132536')
+  bg.addColorStop(0.18, '#1a3248')
+  bg.addColorStop(0.72, '#1f3b52')
+  bg.addColorStop(0.76, '#0f2030')
+  bg.addColorStop(1, '#162838')
+  c.fillStyle = bg
+  c.fillRect(0, 0, n, n)
+
+  // Subtle horizontal brushed-metal grain
+  for (let y = 0; y < n; y += 3) {
+    c.fillStyle = y % 6 === 0 ? 'rgba(170,235,255,0.03)' : 'rgba(6,15,25,0.05)'
+    c.fillRect(0, y, n, 1.5)
+  }
+
+  // Subtle hexagonal periodic-vault relief lattice in mid-wall band
+  c.strokeStyle = 'rgba(90,240,225,0.075)'
+  c.lineWidth = 1.4
+  const hr = 24
+  for (let row = 1; row < 7; row++) {
+    for (let col = 0; col < 12; col++) {
+      const cx = col * hr * 1.8 + (row % 2 ? hr * 0.9 : 0)
+      const cy = 96 + row * hr * 1.45
+      c.beginPath()
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3 + Math.PI / 6
+        const px = cx + Math.cos(a) * (hr * 0.68)
+        const py = cy + Math.sin(a) * (hr * 0.68)
+        if (k === 0) c.moveTo(px, py)
+        else c.lineTo(px, py)
+      }
+      c.closePath()
+      c.stroke()
+    }
+  }
+
+  // Heavy armored modular wall panels with crisp beveled joints & rivets
+  const panelW = n / 4
+  for (let col = 0; col < 4; col++) {
+    const x = col * panelW
+    c.fillStyle = 'rgba(6,15,26,0.68)'
+    c.fillRect(x, 0, 5, n)
+    c.fillStyle = 'rgba(130,220,245,0.16)'
+    c.fillRect(x + 5, 0, 2, n)
+    // Armored upper bulkhead & lower wainscot steel ribs
+    c.fillStyle = 'rgba(10,24,38,0.55)'
+    c.fillRect(x + 12, 16, panelW - 22, 48)
+    c.strokeStyle = 'rgba(92,235,220,0.22)'
+    c.lineWidth = 1.5
+    c.strokeRect(x + 12, 16, panelW - 22, 48)
+    // Lower armored reinforcement plate + corner bolts
+    c.fillStyle = '#142636'
+    c.fillRect(x + 9, n * 0.76, panelW - 16, n * 0.2)
+    c.strokeStyle = 'rgba(145,195,220,0.28)'
+    c.strokeRect(x + 9, n * 0.76, panelW - 16, n * 0.2)
+    for (const bx of [x + 16, x + panelW - 14]) {
+      for (const by of [n * 0.79, n * 0.93, 24, 56]) {
+        c.fillStyle = '#6b94ad'
+        c.beginPath()
+        c.arc(bx, by, 2.4, 0, Math.PI * 2)
+        c.fill()
+      }
+    }
+  }
+
+  // Horizontal glowing cryo-conduit accent seam
+  c.fillStyle = 'rgba(66,250,235,0.26)'
+  c.fillRect(0, Math.floor(n * 0.735), n, 4)
+  noise(c, n, 0.025, 0.16)
+}, 512)
+vaultWallTex.repeat.set(2, 1)
+
+export const vaultWallBump = tile(
+  (c, n) => {
+    c.fillStyle = '#868686'
+    c.fillRect(0, 0, n, n)
+    const panelW = n / 4
+    for (let col = 0; col < 4; col++) {
+      const x = col * panelW
+      c.fillStyle = '#282828'
+      c.fillRect(x, 0, 4, n)
+      c.fillStyle = '#c4c4c4'
+      c.fillRect(x + 6, n * 0.76, panelW - 12, n * 0.2)
+      c.fillStyle = '#525252'
+      c.fillRect(x + 8, 12, panelW - 16, 36)
+    }
+    noise(c, n, 0.04, 0.15)
+  },
+  256,
+  true,
+  false,
+)
+vaultWallBump.repeat.set(2, 1)
+
+// Industrial hazard warning stripes around the Element Storage Bay floor & alcove
+export const hazardTex = tile((c, n) => {
+  c.fillStyle = '#16202b'
+  c.fillRect(0, 0, n, n)
+  c.fillStyle = '#f5b82e'
+  for (let i = -n; i < n * 2; i += 44) {
+    c.beginPath()
+    c.moveTo(i, 0)
+    c.lineTo(i + 22, 0)
+    c.lineTo(i + 22 - n, n)
+    c.lineTo(i - n, n)
+    c.closePath()
+    c.fill()
+  }
+  c.fillStyle = 'rgba(0,0,0,0.18)'
+  c.fillRect(0, 0, n, 8)
+  c.fillRect(0, n - 8, n, 8)
+}, 128)
+hazardTex.repeat.set(4, 1)
+
+// Glowing wall-mounted Element Spectroscopy & Containment Telemetry monitor
+export const telemetryTex = tile(
+  (c, n) => {
+    c.fillStyle = '#071726'
+    c.fillRect(0, 0, n, n)
+    c.strokeStyle = '#3ef5e0'
+    c.lineWidth = 4
+    c.strokeRect(6, 6, n - 12, n - 12)
+    // Header bar
+    c.fillStyle = '#11364f'
+    c.fillRect(10, 10, n - 20, 34)
+    c.fillStyle = '#68ffe4'
+    c.font = 'bold 16px monospace'
+    c.fillText('VAULT CONTAINMENT · ONLINE', 20, 32)
+    // Spectral waveform
+    c.strokeStyle = '#4effdf'
+    c.lineWidth = 2.6
+    c.beginPath()
+    for (let x = 18; x < n - 18; x += 6) {
+      const y = 104 + Math.sin(x * 0.09) * 24 + Math.cos(x * 0.23) * 11
+      if (x === 18) c.moveTo(x, y)
+      else c.lineTo(x, y)
+    }
+    c.stroke()
+    // Bar spectrum & atomic containment bars
+    for (let i = 0; i < 9; i++) {
+      const h = 24 + ((i * 29) % 58)
+      c.fillStyle = i % 3 === 0 ? '#ffc954' : '#3ee8ff'
+      c.fillRect(20 + i * 24, 224 - h, 14, h)
+    }
+    c.fillStyle = '#8cc7db'
+    c.font = 'bold 13px monospace'
+    c.fillText('CRYO: -196 C   PRESS: 1.01 ATM', 18, 244)
+  },
+  256,
+  false,
+)
+
 // Clean glossy indoor lab floor tiles
 export const labFloor = tile((c, n) => {
   c.fillStyle = '#1b2e3d'
@@ -604,9 +759,25 @@ function glass(i, style) {
         ? wallPalette[i % 5]
         : style === 'industrial'
           ? industrialPalette[i % 5]
-          : '#162938'
+          : '#162838'
     c.fillRect(0, 0, n, n)
-    if (style !== 'glass') noise(c, n, 0.045, 0.2)
+    if (style !== 'glass') noise(c, n, 0.055, 0.24)
+
+    // Heritage horizontal plaster coursing & subtle masonry joints
+    if (style === 'heritage') {
+      for (let y = 0; y < n; y += 16) {
+        c.fillStyle = y % 32 === 0 ? 'rgba(255,244,225,0.08)' : 'rgba(65,30,15,0.08)'
+        c.fillRect(0, y, n, 2)
+      }
+    } else if (style === 'industrial') {
+      // Heavy precast reinforced concrete slab seams & bolt channels
+      for (let y = 0; y < n; y += 64) {
+        c.fillStyle = 'rgba(12,18,24,0.45)'
+        c.fillRect(0, y, n, 4)
+        c.fillStyle = 'rgba(210,228,240,0.12)'
+        c.fillRect(0, y + 4, n, 2)
+      }
+    }
 
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 6; col++) {
@@ -615,25 +786,31 @@ function glass(i, style) {
           x = w * col,
           y = h * row
         if (style === 'heritage') {
+          // Carved limestone floor cornice + subtle shadow under ledge
+          c.fillStyle = 'rgba(42,20,12,0.28)'
+          c.fillRect(x, y + h - 8, w, 3)
           c.fillStyle = '#f5dcaf'
           c.fillRect(x, y + h - 5, w, 5)
           c.fillStyle = '#fcecd0'
-          c.fillRect(x + 12, y + 6, w - 24, 4)
-          // Classical arched lintel + cream surround
+          c.fillRect(x + 10, y + 5, w - 20, 4.5)
+          // Arched Kolkata heritage stucco surround + recessed sill
           c.fillStyle = '#edd3a6'
-          c.fillRect(x + 14, y + 9, w - 28, 46)
+          c.fillRect(x + 13, y + 9, w - 26, 46)
+          c.fillStyle = 'rgba(30,16,10,0.34)'
+          c.fillRect(x + 15, y + 11, w - 30, 42)
           // Kolkata emerald khorkhori louvered wooden shutters
-          c.fillStyle = '#1b4f44'
+          c.fillStyle = '#184b40'
           c.fillRect(x + 17, y + 12, w - 34, 40)
-          if (rand() < 0.28) {
+          if (rand() < 0.3) {
             c.fillStyle = '#ffd98e'
             c.fillRect(x + 28, y + 15, w - 56, 34)
           }
-          c.fillStyle = '#3a7465'
+          c.fillStyle = '#3c7b6a'
           for (let j = 0; j < 7; j++) {
-            c.fillRect(x + 19, y + 14 + 5 * j, 11, 2)
-            c.fillRect(x + w - 30, y + 14 + 5 * j, 11, 2)
+            c.fillRect(x + 19, y + 14 + 5 * j, 11, 2.2)
+            c.fillRect(x + w - 30, y + 14 + 5 * j, 11, 2.2)
           }
+          // Cast-iron Kolkata verandah balcony grill
           c.fillStyle = '#121b22'
           c.fillRect(x + 10, y + 39, w - 20, 2.5)
           c.fillRect(x + 10, y + 54, w - 20, 2.5)
@@ -641,49 +818,56 @@ function glass(i, style) {
             c.fillRect(x + 12 + j * ((w - 26) / 8), y + 40, 1.8, 15)
           }
         } else if (style === 'industrial') {
-          // Ribbed brutalist panels with amber-lit narrow laboratory slits
-          c.fillStyle = '#25313d'
-          c.fillRect(x + 6, y + 10, w - 12, h - 22)
-          const lit = rand() < 0.3
-          c.fillStyle = lit ? '#ffbe66' : '#557d8f'
-          c.fillRect(x + 10, y + 14, w - 20, h - 30)
-          c.fillStyle = '#7b8c9b'
-          c.fillRect(x, y, 4, h)
-          c.fillRect(x, y + h - 7, w, 7)
+          // Ribbed armored laboratory concrete wall with deep-set reinforced window bay
+          c.fillStyle = '#1b2630'
+          c.fillRect(x + 5, y + 9, w - 10, h - 20)
+          const lit = rand() < 0.32
+          c.fillStyle = lit ? '#ffbe66' : '#4a7589'
+          c.fillRect(x + 9, y + 13, w - 18, h - 28)
+          c.fillStyle = 'rgba(255,255,255,0.18)'
+          c.fillRect(x + 10, y + 14, w - 20, 4)
+          c.fillStyle = '#7e91a1'
+          c.fillRect(x, y, 5, h)
+          c.fillRect(x, y + h - 8, w, 8)
           c.fillStyle = '#f59d3d'
-          if (row % 4 === 0) c.fillRect(x + 8, y + h - 5, w - 16, 2.5)
+          if (row % 4 === 0) c.fillRect(x + 7, y + h - 5.5, w - 14, 3)
         } else {
-          // High-contrast reflective curtain wall with interior blinds & sky sheen
+          // Architectural concrete-and-steel framed curtain wall with deep mullion shadow + sky sheen
+          c.fillStyle = '#243a4d'
+          c.fillRect(x, y, w, h)
           const g = c.createLinearGradient(x, y, x + w, y + h)
-          const lit = rand() < 0.26
-          const warm = rand() < 0.68
+          const lit = rand() < 0.28
+          const warm = rand() < 0.65
           if (lit) {
             g.addColorStop(0, warm ? '#f7ca7e' : '#8ef2ff')
             g.addColorStop(1, warm ? '#ffebb8' : '#d2fcff')
           } else {
             g.addColorStop(0, towerGlass[i % 5])
-            g.addColorStop(0.5, '#4c8299')
-            g.addColorStop(1, '#8cc2cf')
+            g.addColorStop(0.5, '#467c94')
+            g.addColorStop(1, '#84bcc9')
           }
           c.fillStyle = g
-          c.fillRect(x + 3, y + 4, w - 6, h - 10)
-          c.fillStyle = lit ? 'rgba(180,105,40,0.18)' : 'rgba(7,22,36,0.45)'
-          c.fillRect(x + 3, y + 4, w - 6, 10)
+          c.fillRect(x + 4, y + 5, w - 8, h - 13)
+          // Deep recessed lintel shadow
+          c.fillStyle = lit ? 'rgba(180,105,40,0.2)' : 'rgba(5,16,28,0.52)'
+          c.fillRect(x + 4, y + 5, w - 8, 10)
+          // Diagonal reflective glass sheen
           c.fillStyle = 'rgba(255,255,255,0.28)'
           c.beginPath()
-          c.moveTo(x + 5, y + 5)
-          c.lineTo(x + w * 0.48, y + 5)
-          c.lineTo(x + w * 0.2, y + h - 8)
-          c.lineTo(x + 5, y + h - 8)
+          c.moveTo(x + 6, y + 6)
+          c.lineTo(x + w * 0.48, y + 6)
+          c.lineTo(x + w * 0.2, y + h - 10)
+          c.lineTo(x + 6, y + h - 10)
           c.closePath()
           c.fill()
+          // Solid anodized aluminum vertical mullions + structural concrete floor spandrel
           c.fillStyle = '#b4ccd8'
-          c.fillRect(x, y, 2.5, h)
-          c.fillRect(x + w - 2, y, 2, h)
-          c.fillStyle = '#142636'
-          c.fillRect(x, y + h - 6, w, 6)
-          c.fillStyle = '#cce2ed'
-          c.fillRect(x, y + h - 7, w, 1.5)
+          c.fillRect(x, y, 3.5, h)
+          c.fillRect(x + w - 2.5, y, 2.5, h)
+          c.fillStyle = '#122232'
+          c.fillRect(x, y + h - 8, w, 8)
+          c.fillStyle = '#cfe4ef'
+          c.fillRect(x, y + h - 9, w, 2)
         }
       }
     }

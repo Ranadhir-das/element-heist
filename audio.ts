@@ -103,6 +103,48 @@ export function driveSound(speed) {
   engine.frequency.setTargetAtTime(48 + s * 5.1, ctx.currentTime, 0.096)
   motorVolume.gain.setTargetAtTime(s > 0.1 ? 0.045 : 0, ctx.currentTime, 0.12)
 }
+let lastSirenAt = 0
+export function sirenPulse(urgent = false) {
+  if (!ctx || !music) return
+  const t = ctx.currentTime
+  if (t - lastSirenAt < (urgent ? 0.52 : 0.72)) return
+  lastSirenAt = t
+  const hi = urgent ? 960 : 860
+  const lo = urgent ? 640 : 590
+  note(hi, 0.24, 'triangle', 0.042, lo)
+  setTimeout(() => note(lo, 0.24, 'triangle', 0.036, hi), urgent ? 240 : 320)
+}
+export function sfx(
+  kind: 'hijack' | 'fine' | 'eat' | 'scan' | 'seal' | 'escape' | 'spark' | 'jump',
+) {
+  if (!ctx || !music) return
+  if (kind === 'hijack') {
+    note(130, 0.24, 'sawtooth', 0.06, 260)
+    setTimeout(() => note(390, 0.14, 'triangle', 0.06, 360), 110)
+    setTimeout(() => note(510, 0.16, 'triangle', 0.055, 490), 210)
+  } else if (kind === 'fine') {
+    note(460, 0.16, 'sawtooth', 0.06, 310)
+    setTimeout(() => note(280, 0.26, 'sawtooth', 0.065, 165), 140)
+  } else if (kind === 'eat') {
+    note(420, 0.08, 'sine', 0.055, 560)
+    setTimeout(() => note(560, 0.1, 'sine', 0.055, 720), 90)
+    setTimeout(() => note(720, 0.16, 'triangle', 0.06, 880), 185)
+  } else if (kind === 'scan') {
+    note(620, 0.18, 'sine', 0.05, 980)
+    setTimeout(() => note(980, 0.16, 'triangle', 0.045, 760), 150)
+  } else if (kind === 'seal') {
+    note(320, 0.08, 'triangle', 0.065, 640)
+    setTimeout(() => note(784, 0.18, 'sine', 0.06, 1046), 85)
+  } else if (kind === 'escape') {
+    ;[523, 659, 784, 1046].forEach((f, idx) =>
+      setTimeout(() => note(f, 0.16, 'triangle', 0.065), idx * 75),
+    )
+  } else if (kind === 'spark') {
+    note(240, 0.09, 'sawtooth', 0.05, 110)
+  } else if (kind === 'jump') {
+    note(190, 0.11, 'sine', 0.045, 340)
+  }
+}
 export function audio(mode) {
   if (ctx) {
     ctx.resume()
