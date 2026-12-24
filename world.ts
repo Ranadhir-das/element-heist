@@ -601,7 +601,7 @@ const dark = 0x142030,
   blue = 0x0a4d84
 
 // Next-Gen Sculpted 3D Characters (anatomical capsule limbs, lathe torso, 3D shades/visor, woven fabric & breathing)
-export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
+export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carryCase = true) {
   let g = group(p),
     body = group(g)
   const skinPalette = [0xc98b64, 0xb0724f, 0xbc7c58, 0x9c6142]
@@ -764,7 +764,7 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
     }
     ball(elbow, skinCol, 0, -0.335, 0.01, 0.105, 0.135, 0.11)
 
-    if (i < 0 && (spy || isPartner)) {
+    if (i < 0 && (spy || isPartner) && carryCase) {
       // Sleek aluminum atomic-containment briefcase
       box(elbow, dark, 0, -0.44, 0, 0.075, 0.1, 0.16)
       rounded(elbow, 0xd8e6f0, 0, -0.64, 0, 0.155, 0.34, 0.5)
@@ -933,6 +933,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
     body.position.set(0, 0, 0)
     body.rotation.set(0, 0, 0)
     headGroup.rotation.set(0, 0, 0)
+    arms[0].position.set(-0.285, 1.35, 0)
+    arms[1].position.set(0.285, 1.35, 0)
     for (let i of [0, 1]) {
       arms[i].rotation.set(0, 0, 0)
       elbows[i].rotation.set(0, 0, 0)
@@ -970,13 +972,67 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false) {
     headGroup.rotation.y = Math.sin(t * 0.7) * 0.08
   }
   g.userData.sit = () => {
+    body.position.set(0, 0, 0)
+    body.rotation.set(0.08, 0, 0)
+    headGroup.rotation.set(0, 0, 0)
+    arms[0].position.set(-0.285, 1.35, 0)
+    arms[1].position.set(0.285, 1.35, 0)
     for (let i of [0, 1]) {
-      legs[i].rotation.x = -1.31
-      knees[i].rotation.x = 1.47
-      arms[i].rotation.x = -0.95
-      elbows[i].rotation.x = -0.45
+      legs[i].rotation.set(-1.31, 0, 0)
+      knees[i].rotation.set(1.47, 0, 0)
+      arms[i].rotation.set(-0.95, 0, 0)
+      elbows[i].rotation.set(-0.45, 0, 0)
     }
-    body.rotation.x = 0.08
+  }
+  // Articulated Motorcycle Riding Animation: hip-pivoted torso tuck, shoulder-locked arms gripping steering bars, knees straddling tank & left foot planted at idle!
+  g.userData.rideBike = (
+    steer = 0,
+    speedNorm = 0.5,
+    brake = false,
+    boost = false,
+    time = 0,
+  ) => {
+    const sp = Math.max(0, Math.min(1.2, speedNorm))
+    const footDown = Math.max(0, Math.min(1, 1 - sp * 4.5))
+    const tuck = 0.16 + sp * 0.17 + (boost ? 0.11 : 0) - (brake ? 0.08 : 0)
+    const vib = Math.sin(time * (15 + sp * 22)) * (0.005 + sp * 0.008)
+
+    // Pivot upper torso cleanly around the hip joint (y = 0.90) so hips stay glued to the leather saddle!
+    const hipY = 0.9
+    const shDy = 0.45
+    const ct = Math.cos(tuck)
+    const st = Math.sin(tuck)
+    body.rotation.set(tuck, -steer * 0.05, 0)
+    body.position.set(0, vib + hipY * (1 - ct), -hipY * st)
+
+    // Lock left & right shoulder joints directly onto the tilted torso's exact shoulder sockets!
+    const shY = hipY + shDy * ct + vib
+    const shZ = shDy * st
+    arms[0].position.set(-0.285, shY, shZ)
+    arms[1].position.set(0.285, shY, shZ)
+
+    // Keep head level on the road ahead and look smoothly into corners!
+    headGroup.rotation.set(-tuck * 0.78, -steer * 0.34, -steer * 0.05)
+
+    // Arms reach forward & outward onto swept handlebar grips, adjusting with steering angle
+    const armReach = -1.16 - tuck * 0.22
+    const steerPull = steer * 0.18
+    arms[0].rotation.set(armReach - steerPull, 0.06, -0.2)
+    elbows[0].rotation.set(-0.28 - tuck * 0.28 + (boost ? -0.1 : 0), 0, 0)
+    arms[1].rotation.set(armReach + steerPull, -0.06, 0.2)
+    elbows[1].rotation.set(-0.28 - tuck * 0.28, 0, 0)
+
+    // Right leg (i = 0, -X): straddles fuel tank cleanly, boot planted on right footpeg
+    legs[0].rotation.set(-0.84 - sp * 0.06, -0.1, -0.28)
+    knees[0].rotation.set(1.32 + sp * 0.08, 0, 0)
+
+    // Left leg (i = 1, +X): lowers smoothly to plant left boot on Kolkata asphalt when stopped, lifts onto peg when rolling!
+    legs[1].rotation.set(
+      -0.84 * (1 - footDown) + -0.16 * footDown,
+      0.1 * (1 - footDown),
+      0.28 * (1 - footDown) + 0.38 * footDown,
+    )
+    knees[1].rotation.set(1.32 * (1 - footDown) + 0.2 * footDown, 0, 0)
   }
   return g
 }
@@ -1145,11 +1201,12 @@ export function car(p, type, brandKey = '') {
         ? carColors[carColorIdx++ % carColors.length]
         : style.paint
   let wheels = []
+  let steerPivot: T.Group | null = null
+  let tailGlow: T.Sprite | null = null
   shadow(g, 0, 0.045, 0, bike ? 1.45 : 3.7, bike ? 3.0 : 6.2)
 
   if (bike) {
-    glow(g, 0, 1.18, 1.04, 1.15, 0xfff0be)
-    glow(g, 0, 0.94, -0.98, 0.55, 0xff2b1f)
+    tailGlow = glow(b, 0, 0.94, -0.98, 0.58, 0xff2b1f)
   } else {
     for (let i of [-1, 1]) {
       glow(g, i * 0.64, 0.76, 2.2, 1.15, 0xffe8b2)
@@ -1157,35 +1214,43 @@ export function car(p, type, brandKey = '') {
     }
   }
 
-  // High-detail 3D rubber torus tires + concave 5-spoke metallic alloy rims + brake calipers
-  for (let j of [-1, 1]) {
-    for (let i of bike ? [0] : [-1, 1]) {
-      let x = i * 0.91,
-        z = j * (bike ? 0.82 : 1.32),
-        w = group(g, x, 0.41, z)
-      const tire = mesh(w, tireGeo, 0x12161e, 0, 0, 0, 1, 1, 1)
-      tire.rotation.y = Math.PI / 2
-      cyl(w, 0x222a34, 0, 0, 0, 0.56, 0.22, 0.56).rotation.z = Math.PI / 2
-      cyl(w, chrome, 0, 0, 0, 0.48, 0.23, 0.48).rotation.z = Math.PI / 2
-      // Red performance brake caliper + 5 metallic alloy spokes
-      box(w, 0xc92a2a, i * 0.02, 0.07, -0.07, 0.16, 0.14, 0.12)
-      for (let s = 0; s < 5; s++) {
-        let spoke = box(w, 0x1a2430, 0, 0, 0, 0.24, 0.045, 0.44)
-        spoke.rotation.x = (s * Math.PI) / 5
+  // Helper for high-detail 3D rubber torus tire + 5-spoke metallic alloy rim + red caliper
+  const makeWheel = (parent: T.Object3D, x: number, y: number, z: number, sideSign: number) => {
+    const w = group(parent, x, y, z)
+    const tire = mesh(w, tireGeo, 0x12161e, 0, 0, 0, 1, 1, 1)
+    tire.rotation.y = Math.PI / 2
+    cyl(w, 0x222a34, 0, 0, 0, 0.56, 0.22, 0.56).rotation.z = Math.PI / 2
+    cyl(w, chrome, 0, 0, 0, 0.48, 0.23, 0.48).rotation.z = Math.PI / 2
+    box(w, 0xc92a2a, sideSign * 0.02, 0.07, -0.07, 0.16, 0.14, 0.12)
+    for (let s = 0; s < 5; s++) {
+      let spoke = box(w, 0x1a2430, 0, 0, 0, 0.24, 0.045, 0.44)
+      spoke.rotation.x = (s * Math.PI) / 5
+    }
+    cyl(w, chrome, 0, 0, 0, 0.16, 0.25, 0.16).rotation.z = Math.PI / 2
+    batch(w)
+    wheels.push(w)
+    return w
+  }
+
+  if (bike) {
+    // Rear wheel mounted to leaning bike chassis b
+    makeWheel(b, 0, 0.41, -0.82, 0)
+  } else {
+    for (let j of [-1, 1]) {
+      for (let i of [-1, 1]) {
+        makeWheel(g, i * 0.91, 0.41, j * 1.32, i)
       }
-      cyl(w, chrome, 0, 0, 0, 0.16, 0.25, 0.16).rotation.z = Math.PI / 2
-      batch(w)
-      wheels.push(w)
     }
   }
 
   if (bike) {
-    // Detailed Kolkata Street / Rapido / Uber Moto Motorcycle
+    // Detailed Kolkata Street / Rapido / Uber Moto Motorcycle with Articulated Steering Fork & Footpegs!
     for (let i of [-1, 1]) {
-      cyl(b, chrome, 0.21 * i, 0.71, 0.68, 0.06, 0.92, 0.06).rotation.x = -0.28
-      cyl(b, 0x1f2834, 0.21 * i, 0.96, 0.6, 0.08, 0.28, 0.08).rotation.x = -0.28
       rounded(b, dark, i * 0.18, 0.7, -0.34, 0.075, 0.12, 0.76).rotation.x = -0.36
       cyl(b, gold, i * 0.17, 0.66, -0.56, 0.055, 0.44, 0.055).rotation.x = 0.28
+      // Chrome rider footpegs + rubber treads (so boots rest visibly right on the pegs!)
+      cyl(b, chrome, i * 0.28, 0.48, -0.04, 0.045, 0.22, 0.045).rotation.z = Math.PI / 2
+      cyl(b, 0x141a22, i * 0.35, 0.48, -0.04, 0.068, 0.14, 0.068).rotation.z = Math.PI / 2
     }
     // Ribbed air-cooled engine cylinder + crankcase + curved chrome exhaust muffler
     rounded(b, 0x283340, 0, 0.62, 0.04, 0.4, 0.36, 0.52)
@@ -1198,23 +1263,23 @@ export function car(p, type, brandKey = '') {
       Math.PI / 2 - 0.2
     // Sculpted teardrop clearcoat fuel tank
     const tank = new T.Mesh(tankGeo, carPaintMat(c))
-    tank.position.set(0, 1.0, 0.28)
-    tank.scale.set(1.05, 0.92, 1.0)
+    tank.position.set(0, 1.0, 0.26)
+    tank.scale.set(1.02, 0.9, 0.96)
     tank.castShadow = true
     tank.userData.noBatch = true
     b.add(tank)
     // Brand racing stripe + stepped dark leather seat + rear mudguard & taillight
-    box(b, style.stripe, 0, 1.21, 0.28, 0.11, 0.02, 0.5)
+    box(b, style.stripe, 0, 1.2, 0.26, 0.11, 0.02, 0.46)
     rounded(b, 0x151b23, 0, 0.96, -0.32, 0.42, 0.15, 0.8)
     rounded(b, c, 0, 0.92, -0.78, 0.34, 0.13, 0.44)
     box(b, 0xff2b20, 0, 0.94, -0.99, 0.22, 0.085, 0.055)
-    // Rapido / Uber Moto rear carrier box & branded side plates
+    // Rapido / Uber Moto rear carrier box & branded side plates (attached to b so they lean with the bike!)
     if (style.brand === 'Rapido' || style.brand === 'Uber Moto') {
       rounded(b, style.paint, 0, 1.14, -0.82, 0.44, 0.28, 0.38)
       box(b, style.stripe, 0, 1.14, -0.82, 0.46, 0.06, 0.4)
       for (let side of [-1, 1]) {
         const sTag = sign(
-          g,
+          b,
           style.badgeText,
           side * 0.23,
           1.14,
@@ -1226,6 +1291,7 @@ export function car(p, type, brandKey = '') {
           128,
         )
         sTag.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2
+        sTag.userData.noBatch = true
       }
       const bLabel = sign(
         g,
@@ -1242,21 +1308,38 @@ export function car(p, type, brandKey = '') {
       bLabel.name = 'BOOK'
       bLabel.rotation.y = Math.PI
     }
-    // Front fender + chrome handlebars + grips + mirrors + twin round dials + headlamp
-    mesh(b, domeGeo, c, 0, 0.72, 0.82, 0.3, 0.22, 0.68)
-    cyl(b, dark, 0, 1.33, 0.58, 0.05, 0.88, 0.05).rotation.z = Math.PI / 2
+    // Articulated Front Steering Pivot (forks, swept handlebars, grips, mirrors, headlamp, front fender & front wheel!)
+    steerPivot = group(b, 0, 1.04, 0.56)
+    steerPivot.userData.noBatch = true
+    makeWheel(steerPivot, 0, -0.63, 0.26, 0)
     for (let i of [-1, 1]) {
-      cyl(b, 0x12161d, i * 0.39, 1.33, 0.58, 0.075, 0.2, 0.075).rotation.z =
-        Math.PI / 2
-      cyl(b, chrome, i * 0.26, 1.4, 0.57, 0.025, 0.14, 0.025)
-      rounded(b, chrome, i * 0.31, 1.47, 0.56, 0.14, 0.08, 0.04)
-      cyl(b, dark, i * 0.08, 1.33, 0.72, 0.11, 0.07, 0.11).rotation.x = 0.75
+      cyl(steerPivot, chrome, 0.2 * i, -0.33, 0.12, 0.058, 0.9, 0.058).rotation.x = -0.28
+      cyl(steerPivot, 0x1f2834, 0.2 * i, -0.08, 0.04, 0.08, 0.28, 0.08).rotation.x = -0.28
     }
-    cyl(b, chrome, 0, 1.18, 0.88, 0.27, 0.18, 0.27).rotation.x = Math.PI / 2
-    ball(b, 0xfff6cf, 0, 1.18, 0.97, 0.22, 0.22, 0.1)
-    // Rear West Bengal Kolkata bike number plate
-    sign(
-      g,
+    mesh(steerPivot, domeGeo, c, 0, -0.32, 0.26, 0.3, 0.22, 0.68)
+    // Ergonomically swept-back cruiser handlebars matching rider hand reach cleanly!
+    cyl(steerPivot, dark, 0, 0.26, -0.04, 0.05, 0.54, 0.05).rotation.z = Math.PI / 2
+    for (let i of [-1, 1]) {
+      const bar = cyl(steerPivot, dark, i * 0.32, 0.26, -0.09, 0.048, 0.26, 0.048)
+      bar.rotation.z = Math.PI / 2
+      bar.rotation.y = i * 0.36
+      const grip = cyl(steerPivot, 0x12161d, i * 0.39, 0.26, -0.12, 0.072, 0.19, 0.072)
+      grip.rotation.z = Math.PI / 2
+      grip.rotation.y = i * 0.36
+      cyl(steerPivot, chrome, i * 0.26, 0.33, -0.05, 0.025, 0.14, 0.025)
+      rounded(steerPivot, chrome, i * 0.31, 0.4, -0.06, 0.14, 0.08, 0.04)
+      cyl(steerPivot, dark, i * 0.08, 0.27, 0.1, 0.11, 0.07, 0.11).rotation.x = 0.75
+    }
+    cyl(steerPivot, chrome, 0, 0.14, 0.3, 0.27, 0.18, 0.27).rotation.x = Math.PI / 2
+    ball(steerPivot, 0xfff6cf, 0, 0.14, 0.39, 0.22, 0.22, 0.1)
+    glow(steerPivot, 0, 0.14, 0.46, 1.15, 0xfff0be)
+    batch(steerPivot)
+    steerPivot.traverse((o) => {
+      o.userData.noBatch = true
+    })
+    // Rear West Bengal Kolkata bike number plate (attached to b!)
+    const rearPlate = sign(
+      b,
       style.plate,
       0,
       0.72,
@@ -1266,7 +1349,9 @@ export function car(p, type, brandKey = '') {
       style.plateBg,
       style.brand === 'Kolkata Police' ? '#ffffff' : '#0b1624',
       128,
-    ).rotation.y = Math.PI
+    )
+    rearPlate.rotation.y = Math.PI
+    rearPlate.userData.noBatch = true
   } else {
     // Sculpted Clearcoat Body Shell (Ambassador Yellow Taxi or Fastback Sedan for Uber / Ola / Yatri Sathi / Police!)
     const shellMesh = new T.Mesh(
@@ -1451,15 +1536,18 @@ export function car(p, type, brandKey = '') {
   }
   batch(b)
 
-  let driver = human(g, false, style.driverShirt)
-  driver.scale.setScalar(0.72)
-  driver.position.set(bike ? 0 : 0.36, bike ? 0.48 : 0.22, bike ? -0.2 : 0.34)
-  driver.userData.sit()
+  let driver = human(bike ? b : g, false, style.driverShirt, false, false)
+  driver.scale.setScalar(bike ? 0.76 : 0.72)
+  driver.position.set(bike ? 0 : 0.36, bike ? 0.34 : 0.22, bike ? -0.2 : 0.34)
+  if (bike) driver.userData.rideBike(0, 0.5, false, false, 0)
+  else driver.userData.sit()
   g.userData = {
     type,
     brand: style.brand,
     canBook: style.canBook,
     wheels,
+    steerPivot,
+    tailGlow,
     driver,
     b,
     axis: 'x',

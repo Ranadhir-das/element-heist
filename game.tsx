@@ -201,8 +201,8 @@ function renderSplash() {
   )
 }
 renderSplash()
-const seated = human(scene, true)
-seated.scale.setScalar(0.75)
+const seated = human(scene, true, 0x239c91, false, false)
+seated.scale.setScalar(0.76)
 seated.userData.sit()
 seated.visible = false
 const spy = human(scene, true),
@@ -473,6 +473,11 @@ let modal = 'intro',
   chaseTimer = 0,
   hijackRide: any = null,
   lastVfxTick = 0,
+  bikeSteer = 0,
+  bikeLean = 0,
+  bikePitch = 0,
+  bikeBraking = false,
+  bikeBoosting = false,
   ride,
   job,
   fx = '',
@@ -1197,11 +1202,17 @@ function exit(fromPoliceBust = false) {
   if (fromPoliceBust) {
     leavingRide.userData.park = false
     leavingRide.userData.agent = false
-    leavingRide.userData.b.rotation.z = 0
+    leavingRide.userData.b.rotation.set(0, 0, 0)
+    leavingRide.userData.b.position.y = 0
+    if (leavingRide.userData.steerPivot)
+      leavingRide.userData.steerPivot.rotation.y = 0
+    if (leavingRide.userData.tailGlow)
+      leavingRide.userData.tailGlow.scale.setScalar(0.58)
     safePlaceOnFoot()
     leavingRide.userData.driver.visible = true
     ride = null
     hijackRide = null
+    bikeSteer = bikeLean = bikePitch = 0
     camReady = false
     draw()
     return
@@ -1210,11 +1221,15 @@ function exit(fromPoliceBust = false) {
     if (!ride) return
     ride.userData.park = true
     ride.userData.agent = false
-    ride.userData.b.rotation.z = 0
+    ride.userData.b.rotation.set(0, 0, 0)
+    ride.userData.b.position.y = 0
+    if (ride.userData.steerPivot) ride.userData.steerPivot.rotation.y = 0
+    if (ride.userData.tailGlow) ride.userData.tailGlow.scale.setScalar(0.58)
     safePlaceOnFoot()
     ride.userData.driver.visible = true
     ride = null
     hijackRide = null
+    bikeSteer = bikeLean = bikePitch = 0
     camReady = false
     if (wasHijacked && heat > 0) {
       const pd = nearestOfficerDist(pos)
@@ -4166,7 +4181,9 @@ function move(dt) {
   let k = Math.max(1, Math.hypot(x, z))
   x /= k
   z /= k
+  let steerInput = 0
   if (ride) {
+    steerInput = x
     let steer =
       x *
       dt *
@@ -4180,12 +4197,14 @@ function move(dt) {
         Math.atan2(Math.sin(carHeading - yaw), Math.cos(carHeading - yaw)) *
         Math.min(1, dt * 3.5)
     ride.rotation.y = Math.PI - carHeading
-    ride.userData.b.rotation.z = ride.userData.type === 'Bike' ? x * 0.28 : 0
     x = 0
-    if (keys.Space || braking) {
+    bikeBraking = !!(keys.Space || braking)
+    if (bikeBraking) {
       z = 0
       speed *= Math.max(0, 1 - dt * 12)
     }
+  } else {
+    bikeBraking = false
   }
   const shiftHeld = !!(keys.ShiftLeft || keys.ShiftRight)
   const bootsMult = 1 + (save.upgrades?.boots || 0) * 0.14
@@ -4212,8 +4231,10 @@ function move(dt) {
     } else {
       turbo = Math.min(100, turbo + dt * 18)
     }
+    bikeBoosting = boosting
     stamina = Math.min(100, stamina + dt * 24)
   } else {
+    bikeBoosting = false
     if (shiftHeld && !inside && moving > 0.2 && stamina > 4 && save.hp > 5) {
       sprinting = true
       stamina = Math.max(0, stamina - dt * 28)
@@ -4339,6 +4360,33 @@ function move(dt) {
   if (ride) {
     ride.position.copy(pos)
     ride.userData.wheels.forEach((w) => (w.rotation.x += (speed * dt) / 0.39))
+    if (ride.userData.type === 'Bike') {
+      const spNorm = Math.min(1.2, Math.abs(speed) / 20)
+      const smooth = Math.min(1, dt * 8.5)
+      // Smooth handlebar steering + speed-scaled corner lean + realistic acceleration squat / brake nose-dive!
+      bikeSteer += (steerInput - bikeSteer) * smooth
+      const targetLean = bikeSteer * 0.34 * Math.min(1, Math.abs(speed) / 4.5)
+      bikeLean += (targetLean - bikeLean) * Math.min(1, dt * 7.5)
+      const targetPitch = bikeBraking && Math.abs(speed) > 1.5
+        ? 0.075
+        : z > 0.2
+          ? -(bikeBoosting ? 0.085 : 0.042) * Math.min(1, 0.3 + spNorm)
+          : 0
+      bikePitch += (targetPitch - bikePitch) * Math.min(1, dt * 7)
+      ride.userData.b.rotation.z = bikeLean
+      ride.userData.b.rotation.x = bikePitch
+      // Subtle motorcycle suspension bounce & engine thrum
+      ride.userData.b.position.y =
+        Math.sin(now * (14 + spNorm * 24)) * (0.005 + spNorm * 0.012)
+      if (ride.userData.steerPivot) {
+        // Steering turns handlebars & front wheel visibly left/right (reduced at high speed for realistic counter-feel)
+        ride.userData.steerPivot.rotation.y =
+          -bikeSteer * (0.44 - Math.min(0.24, spNorm * 0.22))
+      }
+      if (ride.userData.tailGlow) {
+        ride.userData.tailGlow.scale.setScalar(bikeBraking ? 1.15 : 0.58)
+      }
+    }
   }
 }
 function paused() {
@@ -4723,13 +4771,23 @@ function frame(ms) {
   city.visible = !inside
   spy.visible = !ride && !first
   if (ride && ride.userData.agent) {
-    if (seated.parent !== ride) ride.add(seated)
+    const isBike = ride.userData.type === 'Bike'
+    const riderParent = isBike ? ride.userData.b : ride
+    if (seated.parent !== riderParent) riderParent.add(seated)
     seated.visible = true
-    seated.position.set(
-      ride.userData.type === 'Bike' ? 0 : 0.38,
-      ride.userData.type === 'Bike' ? 0.43 : 0.17,
-      ride.userData.type === 'Bike' ? -0.2 : 0.43,
-    )
+    if (isBike) {
+      seated.position.set(0, 0.34, -0.2)
+      seated.userData.rideBike(
+        bikeSteer,
+        Math.min(1.2, Math.abs(speed) / 20),
+        bikeBraking,
+        bikeBoosting,
+        now,
+      )
+    } else {
+      seated.position.set(0.38, 0.17, 0.43)
+      seated.userData.sit()
+    }
   } else seated.visible = false
   if (inside) {
     let d = rescue()
@@ -4868,7 +4926,13 @@ function frame(ms) {
             else p.z = -dir * 195
           }
           m.userData.wheels.forEach((w) => (w.rotation.x += dt * 10))
+          if (m.userData.type === 'Bike')
+            m.userData.driver.userData.rideBike(0, 0.55, false, false, now + j)
+        } else if (m.userData.type === 'Bike') {
+          m.userData.driver.userData.rideBike(0, 0, false, false, now + j)
         }
+      } else if (m.userData.type === 'Bike' && m.visible) {
+        m.userData.driver.userData.rideBike(0, 0, false, false, now + j)
       }
       if (!m.userData.park && !m.userData.stand) {
         m.rotation.y = axis === 'x' ? (dir * Math.PI) / 2 : dir > 0 ? 0 : Math.PI
