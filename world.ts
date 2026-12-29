@@ -270,21 +270,178 @@ const cube = new T.BoxGeometry(),
   tireGeo = new T.TorusGeometry(0.31, 0.115, 10, 22),
   mats = new Map()
 
-// Anatomical sculpted coat/torso geometry (broad shoulders -> tapered waist -> flared jacket hem)
+// Anatomical sculpted Male coat/torso geometry (broad tailored shoulders -> tapered waist -> structured jacket hem)
 const torsoGeo = new T.LatheGeometry(
   [
     new T.Vector2(0.01, -0.34),
-    new T.Vector2(0.24, -0.33),
-    new T.Vector2(0.225, -0.14),
-    new T.Vector2(0.195, -0.02),
-    new T.Vector2(0.235, 0.14),
-    new T.Vector2(0.255, 0.28),
-    new T.Vector2(0.22, 0.34),
-    new T.Vector2(0.1, 0.36),
+    new T.Vector2(0.245, -0.33),
+    new T.Vector2(0.228, -0.14),
+    new T.Vector2(0.196, -0.02),
+    new T.Vector2(0.242, 0.14),
+    new T.Vector2(0.265, 0.28),
+    new T.Vector2(0.225, 0.34),
+    new T.Vector2(0.105, 0.36),
     new T.Vector2(0.01, 0.36),
   ],
-  16,
+  18,
 )
+
+// Anatomical sculpted Female tailored silhouette (graceful shoulders -> sculpted bust -> cinched waist -> tailored hip flare)
+const femaleTorsoGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.01, -0.34),
+    new T.Vector2(0.242, -0.33),
+    new T.Vector2(0.215, -0.18),
+    new T.Vector2(0.158, -0.04),
+    new T.Vector2(0.228, 0.14),
+    new T.Vector2(0.218, 0.28),
+    new T.Vector2(0.185, 0.34),
+    new T.Vector2(0.095, 0.36),
+    new T.Vector2(0.01, 0.36),
+  ],
+  18,
+)
+
+// Sculpted Female tailored flared trench-dress / blazer-skirt & flowing Kolkata Heritage saree/Anarkali drape
+const femaleSkirtGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.275, -0.36),
+    new T.Vector2(0.258, -0.18),
+    new T.Vector2(0.236, -0.02),
+    new T.Vector2(0.175, 0.10),
+  ],
+  18,
+)
+const sareeDrapeGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.295, -0.62),
+    new T.Vector2(0.272, -0.36),
+    new T.Vector2(0.245, -0.12),
+    new T.Vector2(0.182, 0.08),
+  ],
+  20,
+)
+// Male long coat skirt / heritage kurta lower hem
+const coatHemGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.268, -0.26),
+    new T.Vector2(0.254, -0.12),
+    new T.Vector2(0.238, 0.02),
+  ],
+  18,
+)
+
+export type AgentGender = 'male' | 'female'
+export type AgentOutfit = 'trench' | 'blazer' | 'heritage' | 'street'
+export type AgentGlasses = 'aviator' | 'wayfarer' | 'visor' | 'none'
+
+export interface AgentAppearance {
+  gender: AgentGender
+  outfit: AgentOutfit
+  glasses: AgentGlasses
+  palette: number
+}
+
+export const DEFAULT_APPEARANCE: AgentAppearance = {
+  gender: 'male',
+  outfit: 'trench',
+  glasses: 'aviator',
+  palette: 0,
+}
+
+export const AGENT_PALETTES = [
+  {
+    id: 0,
+    name: 'Midnight Navy',
+    swatch: '#1c3754',
+    coat: 0x152538,
+    trim: 0x26415e,
+    shirt: 0xf0f4f8,
+    accent: 0x3ee5c5,
+    bottom: 0x0e1824,
+  },
+  {
+    id: 1,
+    name: 'Obsidian',
+    swatch: '#272d36',
+    coat: 0x1d222a,
+    trim: 0x343d4b,
+    shirt: 0xeef1f5,
+    accent: 0xe6b85c,
+    bottom: 0x12151b,
+  },
+  {
+    id: 2,
+    name: 'Burgundy',
+    swatch: '#752536',
+    coat: 0x5c1d2b,
+    trim: 0x852d41,
+    shirt: 0xf7eee6,
+    accent: 0xf0c975,
+    bottom: 0x221218,
+  },
+  {
+    id: 3,
+    name: 'Emerald Silk',
+    swatch: '#185c4f',
+    coat: 0x12473d,
+    trim: 0x1f685a,
+    shirt: 0xf4f0e4,
+    accent: 0xedc872,
+    bottom: 0x0d211e,
+  },
+  {
+    id: 4,
+    name: 'Ivory Sand',
+    swatch: '#cfc1aa',
+    coat: 0xd2c5af,
+    trim: 0xb19f82,
+    shirt: 0x182a3a,
+    accent: 0xc9963e,
+    bottom: 0x1e2833,
+  },
+  {
+    id: 5,
+    name: 'Cobalt Slate',
+    swatch: '#265184',
+    coat: 0x1c3d66,
+    trim: 0x305d94,
+    shirt: 0xf2f6fa,
+    accent: 0x5cd6ff,
+    bottom: 0x122236,
+  },
+] as const
+
+export const AGENT_OUTFITS: { id: AgentOutfit; name: string; desc: string }[] = [
+  { id: 'trench', name: 'Tactical Trench', desc: 'Belted field trench coat with structured lapels' },
+  { id: 'blazer', name: 'Executive Suit', desc: 'Tailored formal blazer and crisp attire' },
+  { id: 'heritage', name: 'Kolkata Heritage', desc: 'Bandhgala kurta or gold-bordered silk saree' },
+  { id: 'street', name: 'Stealth Moto', desc: 'Fitted street jacket with contrast piping' },
+]
+
+export const AGENT_GLASSES: { id: AgentGlasses; name: string; desc: string }[] = [
+  { id: 'aviator', name: 'Classic Aviators', desc: 'Gold-rimmed teardrop polarized lenses' },
+  { id: 'wayfarer', name: 'Executive Wayfarers', desc: 'Matte obsidian frames with smoked lenses' },
+  { id: 'visor', name: 'Tactical Shield', desc: 'Wrap-around titanium polarized visor' },
+  { id: 'none', name: 'No Eyewear', desc: 'Clear unobstructed face' },
+]
+
+export function normalizeAppearance(raw?: Partial<AgentAppearance> | null): AgentAppearance {
+  const g: AgentGender = raw?.gender === 'female' ? 'female' : 'male'
+  const o: AgentOutfit =
+    raw?.outfit && ['trench', 'blazer', 'heritage', 'street'].includes(raw.outfit)
+      ? raw.outfit
+      : 'trench'
+  const gl: AgentGlasses =
+    raw?.glasses && ['aviator', 'wayfarer', 'visor', 'none'].includes(raw.glasses)
+      ? raw.glasses
+      : 'aviator'
+  const pal =
+    typeof raw?.palette === 'number' && Number.isInteger(raw.palette) && raw.palette >= 0 && raw.palette < AGENT_PALETTES.length
+      ? raw.palette
+      : 0
+  return { gender: g, outfit: o, glasses: gl, palette: pal }
+}
 
 // Sculpted motorcycle teardrop fuel tank
 const tankGeo = new T.LatheGeometry(
@@ -403,6 +560,41 @@ function taperedTube(
   geo.computeVertexNormals()
   return geo
 }
+
+// Sculpted flowing Female hair ponytail / back cascade (sleek clasp -> lush mid-wave -> tapered tip)
+const femaleHairTailGeo = (() => {
+  const curve = new T.CatmullRomCurve3([
+    new T.Vector3(0, 0.04, -0.155),
+    new T.Vector3(0, -0.05, -0.235),
+    new T.Vector3(0, -0.20, -0.225),
+    new T.Vector3(0, -0.35, -0.195),
+  ])
+  const tubularSegs = 12,
+    radialSegs = 10
+  const geo = new T.TubeGeometry(curve, tubularSegs, 1, radialSegs, false)
+  const pos = geo.attributes.position
+  const v = new T.Vector3()
+  const c = new T.Vector3()
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs
+    curve.getPointAt(t, c)
+    const rad = t < 0.25 ? 0.052 + t * 0.22 : Math.max(0.022, 0.108 * (1 - (t - 0.25) * 0.85))
+    for (let j = 0; j <= radialSegs; j++) {
+      const idx = i * (radialSegs + 1) + j
+      v.fromBufferAttribute(pos, idx)
+      v.sub(c)
+      v.x *= rad * 1.18
+      v.y *= rad
+      v.z *= rad * 0.86
+      v.add(c)
+      pos.setXYZ(idx, v.x, v.y, v.z)
+    }
+  }
+  geo.computeVertexNormals()
+  return geo
+})()
+
+const aviatorRimGeo = new T.TorusGeometry(0.058, 0.0065, 8, 22)
 
 const curvedTrunkGeo = taperedTube(
   [
@@ -836,180 +1028,454 @@ const dark = 0x142030,
   gold = 0xffb312,
   blue = 0x0a4d84
 
-// Next-Gen Sculpted 3D Characters (anatomical capsule limbs, lathe torso, 3D shades/visor, woven fabric & breathing)
-export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carryCase = true) {
+// Next-Gen Customizable 3D Characters (Male/Female silhouettes, 4 tailored outfits/dresses, 4 sculpted sunglasses & woven PBR materials!)
+export function human(
+  p,
+  spy = false,
+  shirt = 0x239c91,
+  isPartner = false,
+  carryCase = true,
+  rawAppearance?: Partial<AgentAppearance> | null,
+) {
   let g = group(p),
     body = group(g)
-  const skinPalette = [0xc98b64, 0xb0724f, 0xbc7c58, 0x9c6142]
-  const skinCol = spy || isPartner ? 0xc2835d : skinPalette[Math.abs(shirt) % 4]
-  const skinHex = '#' + skinCol.toString(16).padStart(6, '0')
-  const hairCol = spy ? 0x16141a : isPartner ? 0x121d26 : 0x201519
-  const hairHex = '#' + hairCol.toString(16).padStart(6, '0')
-  const coatCol = spy ? 0x132236 : isPartner ? 0x0e3f4f : shirt
-  const accentCol = spy ? 0x4effdf : isPartner ? 0x35e6ff : 0xf4cf76
+  const isCustomAgent = Boolean(spy || isPartner || rawAppearance)
+  const app = normalizeAppearance(rawAppearance)
+  const isFemale = isCustomAgent
+    ? app.gender === 'female'
+    : shirt === 0xca4541 || shirt === 0xcad3e5
+  const outfit: AgentOutfit = isCustomAgent
+    ? app.outfit
+    : shirt === 0xca4541 || shirt === 0xcad3e5
+      ? 'heritage'
+      : shirt === 0x5c72b8
+        ? 'blazer'
+        : 'heritage'
+  const glasses: AgentGlasses = isCustomAgent
+    ? app.glasses
+    : 'none'
+  const pal = AGENT_PALETTES[app.palette] || AGENT_PALETTES[0]
 
-  // Sculpted anatomical head (textured face UV u=0.5 facing +Z + 3D ears, nose bridge, shades/visor!)
-  const headGroup = group(body, 0, 1.69, 0)
+  const skinPalette = [0xc98b64, 0xb0724f, 0xbc7c58, 0x9c6142]
+  const skinCol = spy || isPartner ? (isFemale ? 0xc88d68 : 0xc0825d) : skinPalette[Math.abs(shirt) % 4]
+  const skinHex = '#' + skinCol.toString(16).padStart(6, '0')
+  const hairCol = isFemale ? 0x161116 : spy ? 0x15141a : isPartner ? 0x121d26 : 0x201519
+  const hairHex = '#' + hairCol.toString(16).padStart(6, '0')
+
+  const coatCol = isCustomAgent ? pal.coat : shirt
+  const trimCol = isCustomAgent ? pal.trim : 0x25384b
+  const shirtCol = isCustomAgent ? pal.shirt : 0xf4f6f9
+  const accentCol = isCustomAgent ? pal.accent : 0xe8bc5c
+  const bottomCol = isCustomAgent ? pal.bottom : 0x1b2636
+  const goldTrim = 0xe8be62
+
+  // Sculpted anatomical head (distinct Male & Female facial textures + 3D ears, nose bridge & neck!)
+  const headGroup = group(body, 0, isFemale ? 1.675 : 1.69, 0)
   const headMat = new T.MeshStandardMaterial({
-    map: faceTexture(spy ? 'spy' : isPartner ? 'partner' : 'npc', skinHex, hairHex),
-    roughness: 0.54,
+    map: faceTexture(
+      spy ? 'spy' : isPartner ? 'partner' : 'npc',
+      skinHex,
+      hairHex,
+      isFemale ? 'female' : 'male',
+    ),
+    roughness: 0.52,
     metalness: 0.03,
   })
   const head = new T.Mesh(round, headMat)
-  head.scale.set(0.33, 0.395, 0.355)
+  head.scale.set(isFemale ? 0.312 : 0.33, isFemale ? 0.382 : 0.395, isFemale ? 0.342 : 0.355)
   head.rotation.y = -Math.PI / 2
   head.castShadow = true
   head.receiveShadow = true
   head.userData.noBatch = true
   headGroup.add(head)
 
-  // Subtle 3D nose bridge + sculpted ears + neck
-  ball(headGroup, skinCol, 0, -0.02, 0.172, 0.045, 0.068, 0.05)
+  // Sculpted 3D nose bridge, ears, slender/athletic neck & optional pearl/gold stud earrings for female agents
+  ball(headGroup, skinCol, 0, -0.02, isFemale ? 0.165 : 0.172, isFemale ? 0.038 : 0.045, 0.064, 0.048)
   for (let side of [-1, 1]) {
-    ball(headGroup, skinCol, 0.162 * side, -0.02, 0, 0.044, 0.078, 0.056)
-  }
-  cyl(body, skinCol, 0, 1.47, 0, 0.125, 0.17, 0.125)
-
-  // Sculpted 3D eyewear for Spy (sleek curved aviator sunglasses) & Partner (glowing holographic tactical visor)
-  if (spy) {
-    const lensMat = new T.MeshPhysicalMaterial({
-      color: 0x0a1c28,
-      emissive: 0x0c3440,
-      emissiveIntensity: 0.3,
-      roughness: 0.06,
-      metalness: 0.72,
-      clearcoat: 1,
-    })
-    for (let side of [-1, 1]) {
-      const lens = new T.Mesh(round, lensMat)
-      lens.scale.set(0.115, 0.072, 0.026)
-      lens.position.set(side * 0.068, 0.012, 0.168)
-      lens.rotation.y = side * 0.16
-      lens.rotation.z = -side * 0.08
-      lens.userData.noBatch = true
-      headGroup.add(lens)
-      box(headGroup, chrome, side * 0.142, 0.024, 0.088, 0.01, 0.011, 0.165)
+    ball(headGroup, skinCol, (isFemale ? 0.152 : 0.162) * side, -0.02, 0, 0.04, 0.074, 0.052)
+    if (isFemale) {
+      ball(headGroup, goldTrim, 0.158 * side, -0.056, 0.006, 0.022, 0.028, 0.022)
     }
-    box(headGroup, chrome, 0, 0.032, 0.174, 0.145, 0.01, 0.012)
-    box(headGroup, chrome, 0, 0.018, 0.175, 0.044, 0.009, 0.012)
-  } else if (isPartner) {
-    const visor = new T.Mesh(
-      new T.CylinderGeometry(0.185, 0.185, 0.072, 16, 1, true, -0.78, 1.56),
-      new T.MeshStandardMaterial({
-        color: 0x35e6ff,
-        emissive: 0x22d9ff,
-        emissiveIntensity: 0.85,
-        roughness: 0.1,
-        metalness: 0.5,
-        side: T.DoubleSide,
-      }),
-    )
-    visor.position.set(0, 0.012, 0.005)
-    visor.userData.noBatch = true
-    headGroup.add(visor)
-    cyl(headGroup, accentCol, 0.175, -0.01, 0.02, 0.045, 0.048, 0.045).rotation.z =
-      Math.PI / 2
+  }
+  cyl(body, skinCol, 0, 1.465, 0, isFemale ? 0.106 : 0.125, 0.175, isFemale ? 0.106 : 0.125)
+
+  // Sculpted 3D Designer Sunglasses / Eyewear (Aviators, Wayfarers, Tactical Shield Visor, or None!)
+  if (glasses !== 'none') {
+    const faceZ = isFemale ? 0.162 : 0.17
+    if (glasses === 'aviator') {
+      const goldMetal = new T.MeshStandardMaterial({
+        color: 0xe6be63,
+        roughness: 0.22,
+        metalness: 0.9,
+        envMapIntensity: 1.4,
+      })
+      const lensMat = new T.MeshPhysicalMaterial({
+        color: 0x0b1f24,
+        emissive: 0x081e22,
+        emissiveIntensity: 0.18,
+        roughness: 0.04,
+        metalness: 0.78,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.6,
+      })
+      for (let side of [-1, 1]) {
+        const lx = side * 0.064
+        const lens = new T.Mesh(round, lensMat)
+        lens.scale.set(0.114, 0.09, 0.024)
+        lens.position.set(lx, 0.0, faceZ)
+        lens.rotation.y = side * 0.17
+        lens.rotation.z = -side * 0.1
+        lens.userData.noBatch = true
+        headGroup.add(lens)
+
+        const rim = new T.Mesh(aviatorRimGeo, goldMetal)
+        rim.scale.set(1.02, 0.82, 0.55)
+        rim.position.set(lx, 0.0, faceZ + 0.003)
+        rim.rotation.y = side * 0.17
+        rim.rotation.z = -side * 0.1
+        rim.userData.noBatch = true
+        headGroup.add(rim)
+
+        // Slender gold temple arms wrapping back behind ears
+        const arm = new T.Mesh(cube, goldMetal)
+        arm.scale.set(0.008, 0.009, 0.168)
+        arm.position.set(side * (isFemale ? 0.136 : 0.144), 0.014, 0.086)
+        arm.userData.noBatch = true
+        headGroup.add(arm)
+      }
+      // Classic aviator double brow bar + bridge
+      const brow = new T.Mesh(cube, goldMetal)
+      brow.scale.set(0.148, 0.008, 0.01)
+      brow.position.set(0, 0.036, faceZ + 0.006)
+      brow.userData.noBatch = true
+      headGroup.add(brow)
+      const bridge = new T.Mesh(cube, goldMetal)
+      bridge.scale.set(0.038, 0.008, 0.01)
+      bridge.position.set(0, 0.014, faceZ + 0.007)
+      bridge.userData.noBatch = true
+      headGroup.add(bridge)
+    } else if (glasses === 'wayfarer') {
+      const frameMat = new T.MeshStandardMaterial({
+        color: 0x11151b,
+        roughness: 0.28,
+        metalness: 0.25,
+      })
+      const lensMat = new T.MeshPhysicalMaterial({
+        color: 0x090e14,
+        roughness: 0.05,
+        metalness: 0.72,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        envMapIntensity: 1.5,
+      })
+      for (let side of [-1, 1]) {
+        const lx = side * 0.064
+        const frame = new T.Mesh(tailoredShape, frameMat)
+        frame.scale.set(0.12, 0.074, 0.022)
+        frame.position.set(lx, 0.004, faceZ)
+        frame.rotation.y = side * 0.15
+        frame.userData.noBatch = true
+        headGroup.add(frame)
+
+        const lens = new T.Mesh(tailoredShape, lensMat)
+        lens.scale.set(0.1, 0.056, 0.026)
+        lens.position.set(lx, 0.004, faceZ + 0.002)
+        lens.rotation.y = side * 0.15
+        lens.userData.noBatch = true
+        headGroup.add(lens)
+
+        // Chrome corner accent pin + tapered obsidian temple arm
+        box(headGroup, chrome, side * 0.118, 0.02, faceZ + 0.005, 0.014, 0.007, 0.006)
+        const arm = new T.Mesh(cube, frameMat)
+        arm.scale.set(0.011, 0.017, 0.172)
+        arm.position.set(side * (isFemale ? 0.136 : 0.146), 0.016, 0.086)
+        arm.userData.noBatch = true
+        headGroup.add(arm)
+      }
+      // Sculpted wayfarer top brow & keyhole bridge
+      const topBar = new T.Mesh(tailoredShape, frameMat)
+      topBar.scale.set(0.05, 0.015, 0.02)
+      topBar.position.set(0, 0.024, faceZ + 0.004)
+      topBar.userData.noBatch = true
+      headGroup.add(topBar)
+    } else if (glasses === 'visor') {
+      const shieldRad = isFemale ? 0.175 : 0.184
+      const visor = new T.Mesh(
+        new T.CylinderGeometry(shieldRad, shieldRad, 0.078, 22, 1, true, -0.82, 1.64),
+        new T.MeshPhysicalMaterial({
+          color: 0x0c2c3b,
+          emissive: isPartner ? 0x16a8cc : accentCol,
+          emissiveIntensity: 0.28,
+          roughness: 0.04,
+          metalness: 0.85,
+          clearcoat: 1.0,
+          side: T.DoubleSide,
+          envMapIntensity: 1.7,
+        }),
+      )
+      visor.position.set(0, 0.014, 0.004)
+      visor.userData.noBatch = true
+      headGroup.add(visor)
+      // Machined titanium upper brow rim & side ear hinges
+      const rim = new T.Mesh(
+        new T.CylinderGeometry(shieldRad + 0.004, shieldRad + 0.004, 0.014, 22, 1, true, -0.84, 1.68),
+        new T.MeshStandardMaterial({ color: 0xb8cad8, roughness: 0.25, metalness: 0.88, side: T.DoubleSide }),
+      )
+      rim.position.set(0, 0.052, 0.004)
+      rim.userData.noBatch = true
+      headGroup.add(rim)
+      for (let side of [-1, 1]) {
+        cyl(headGroup, 0x9ab0c0, side * (shieldRad - 0.01), 0.01, 0.018, 0.032, 0.034, 0.032).rotation.z =
+          Math.PI / 2
+      }
+    }
   }
 
-  // Smooth layered domed hair hugging the head curvature
-  if (spy || isPartner) {
-    mesh(headGroup, domeGeo, hairCol, 0, 0.028, -0.01, 0.352, 0.34, 0.372)
-    ball(headGroup, hairCol, 0.02, 0.155, 0.045, 0.22, 0.095, 0.24).rotation.x = -0.2
-    ball(headGroup, hairCol, 0, 0.04, -0.085, 0.32, 0.23, 0.24)
-  } else if (shirt === 0xca4541 || shirt === 0xcad3e5) {
-    mesh(headGroup, domeGeo, hairCol, 0, 0.026, -0.01, 0.358, 0.33, 0.376)
-    ball(headGroup, hairCol, 0, -0.01, -0.195, 0.18, 0.18, 0.17)
+  // Distinct Sculpted 3D Hairstyles (Executive Side-Parted Male vs Layered Wave & Flowing Ponytail Female!)
+  if (isFemale) {
+    mesh(headGroup, domeGeo, hairCol, 0, 0.024, -0.012, 0.342, 0.335, 0.365)
+    // Soft voluminous side-swept top wave + framing cheek locks
+    ball(headGroup, hairCol, -0.035, 0.142, 0.038, 0.23, 0.092, 0.24).rotation.z = 0.22
+    ball(headGroup, hairCol, 0.085, 0.12, 0.032, 0.16, 0.085, 0.2)
+    for (let side of [-1, 1]) {
+      ball(headGroup, hairCol, side * 0.138, -0.04, -0.01, 0.075, 0.21, 0.145)
+    }
+    // Lush back hair crown + flowing curved 3D ponytail cascade + brushed gold hair clasp
+    ball(headGroup, hairCol, 0, 0.03, -0.105, 0.305, 0.23, 0.22)
+    const hairMat = new T.MeshStandardMaterial({ color: hairCol, roughness: 0.56, metalness: 0.08 })
+    const tail = new T.Mesh(femaleHairTailGeo, hairMat)
+    tail.castShadow = true
+    tail.receiveShadow = true
+    tail.userData.noBatch = true
+    headGroup.add(tail)
+    cyl(headGroup, goldTrim, 0, 0.025, -0.175, 0.088, 0.034, 0.076).rotation.x = 0.4
   } else {
-    mesh(headGroup, domeGeo, hairCol, 0, 0.026, -0.01, 0.352, 0.32, 0.37)
+    // Tailored executive side-parted male hair with clean tapered sides & sculpted top sweep
+    mesh(headGroup, domeGeo, hairCol, 0, 0.028, -0.01, 0.354, 0.335, 0.372)
+    ball(headGroup, hairCol, 0.028, 0.155, 0.042, 0.225, 0.095, 0.25).rotation.x = -0.18
+    ball(headGroup, hairCol, -0.09, 0.125, 0.02, 0.135, 0.072, 0.2)
+    ball(headGroup, hairCol, 0, 0.04, -0.088, 0.32, 0.225, 0.235)
   }
 
-  // Anatomical contoured torso (LatheGeometry with subtle woven fabric bump!)
+  // Anatomical Contoured Torso (Distinct Male Athletic vs Female Sculpted Silhouette with woven fabric PBR bump!)
   const torsoMat = new T.MeshStandardMaterial({
     color: coatCol,
     bumpMap: fabricBump,
-    bumpScale: 0.02,
-    roughness: 0.62,
-    metalness: 0.08,
+    bumpScale: 0.022,
+    roughness: outfit === 'street' ? 0.42 : outfit === 'heritage' ? 0.52 : 0.62,
+    metalness: outfit === 'street' ? 0.18 : outfit === 'heritage' ? 0.14 : 0.07,
   })
-  const torso = new T.Mesh(torsoGeo, torsoMat)
+  const torso = new T.Mesh(isFemale ? femaleTorsoGeo : torsoGeo, torsoMat)
   torso.position.set(0, 1.13, 0)
-  torso.scale.set(1.0, 0.98, 0.64)
+  torso.scale.set(1.0, 0.98, isFemale ? 0.62 : 0.65)
   torso.castShadow = true
   torso.receiveShadow = true
   torso.userData.noBatch = true
   body.add(torso)
 
-  // Sculpted waist belt + metallic buckle
-  const belt = cyl(body, 0x0b121b, 0, 0.94, 0, 0.42, 0.068, 0.28)
-  belt.scale.set(0.42, 0.068, 0.28)
-  box(body, chrome, 0, 0.94, 0.145, 0.08, 0.052, 0.022)
+  // Tailored Lower Garments & Outfit-Specific Couture Details!
+  const skirtMat = new T.MeshStandardMaterial({
+    color: outfit === 'blazer' && isFemale ? bottomCol : coatCol,
+    bumpMap: fabricBump,
+    bumpScale: 0.02,
+    roughness: outfit === 'heritage' ? 0.48 : 0.6,
+    metalness: outfit === 'heritage' ? 0.14 : 0.06,
+    side: T.DoubleSide,
+  })
 
-  if (spy || isPartner) {
-    // Crisp tailored V-neck white shirt, glowing spy tie, sculpted collar lapels & field pack
-    box(body, 0xf3f6fa, 0, 1.31, 0.125, 0.125, 0.22, 0.032)
-    box(body, accentCol, 0, 1.25, 0.148, 0.034, 0.22, 0.016)
-    for (let j of [-1, 1]) {
-      ball(body, coatCol, j * 0.215, 1.36, 0, 0.165, 0.15, 0.18)
-      rounded(body, 0x223854, j * 0.088, 1.29, 0.132, 0.062, 0.25, 0.028).rotation.z =
-        -0.27 * j
-      rounded(body, 0x0e1826, j * 0.12, 1.01, 0.138, 0.105, 0.026, 0.02)
+  if (outfit === 'trench') {
+    // Double-breasted belted trench coat with structured shoulder pads, lapels, tie/scarf & flared coat skirt
+    const lowerHem = new T.Mesh(isFemale ? femaleSkirtGeo : coatHemGeo, skirtMat)
+    lowerHem.position.set(0, isFemale ? 0.88 : 0.84, 0)
+    lowerHem.scale.set(isFemale ? 0.96 : 1.0, 1.0, isFemale ? 0.66 : 0.68)
+    lowerHem.castShadow = true
+    lowerHem.receiveShadow = true
+    lowerHem.userData.noBatch = true
+    body.add(lowerHem)
+
+    // Structured waist trench belt & brushed metallic buckle
+    cyl(body, 0x0b121b, 0, 0.95, 0, isFemale ? 0.34 : 0.42, 0.064, isFemale ? 0.24 : 0.28)
+    box(body, goldTrim, 0, 0.95, isFemale ? 0.125 : 0.145, 0.076, 0.052, 0.022)
+    // Crisp shirt collar & tie (male) or folded silk neck scarf with gold pin (female)
+    box(body, shirtCol, 0, 1.31, isFemale ? 0.118 : 0.125, 0.115, 0.21, 0.03)
+    if (isFemale) {
+      cyl(body, accentCol, 0, 1.385, 0.015, 0.165, 0.055, 0.155)
+      rounded(body, accentCol, 0.04, 1.27, 0.136, 0.058, 0.17, 0.018).rotation.z = -0.18
+      ball(body, goldTrim, 0.02, 1.345, 0.145, 0.028, 0.028, 0.02)
+    } else {
+      box(body, accentCol, 0, 1.245, 0.148, 0.034, 0.22, 0.016)
     }
-    // Glowing holo lapel badge, hip scanner pouch & contoured tactical backpack
-    box(body, accentCol, -0.13, 1.3, 0.15, 0.056, 0.018, 0.014)
-    rounded(body, 0x162436, 0.21, 0.92, 0.02, 0.075, 0.13, 0.11)
-    rounded(body, 0x1a2b3f, 0, 1.19, -0.155, 0.29, 0.33, 0.11)
-    box(body, accentCol, 0, 1.25, -0.214, 0.15, 0.026, 0.014)
-  } else if (shirt === 0xca4541 || shirt === 0xcad3e5) {
-    // Draped golden-bordered sari pallu across shoulder & back
-    rounded(body, 0xf8cf6a, 0.08, 1.17, 0.14, 0.1, 0.42, 0.032).rotation.z = 0.32
-    rounded(body, 0xf8cf6a, -0.085, 1.18, -0.14, 0.1, 0.4, 0.032).rotation.z = -0.28
+    for (let j of [-1, 1]) {
+      ball(body, coatCol, j * (isFemale ? 0.19 : 0.22), 1.36, 0, isFemale ? 0.14 : 0.168, 0.14, 0.165)
+      rounded(body, trimCol, j * (isFemale ? 0.075 : 0.088), 1.29, isFemale ? 0.124 : 0.134, 0.058, 0.25, 0.026).rotation.z =
+        -0.26 * j
+      // Double-breasted trench brass buttons + pocket flaps
+      for (let by of [1.14, 1.04]) {
+        ball(body, goldTrim, j * 0.068, by, isFemale ? 0.126 : 0.138, 0.022, 0.022, 0.015)
+      }
+      rounded(body, 0x0e1824, j * 0.11, 0.99, 0.134, 0.095, 0.024, 0.02)
+    }
+    // Subtle executive lapel insignia & slim field pack
+    box(body, accentCol, -0.115, 1.305, isFemale ? 0.142 : 0.152, 0.05, 0.016, 0.014)
+    if (spy || isPartner) {
+      rounded(body, 0x162436, 0, 1.19, -0.148, isFemale ? 0.25 : 0.28, 0.31, 0.095)
+      box(body, accentCol, 0, 1.24, -0.198, 0.13, 0.022, 0.014)
+    }
+  } else if (outfit === 'blazer') {
+    // Tailored Executive Suit: notched lapels, crisp shirt, tie/pendant, pocket square & pencil skirt (female)
+    if (isFemale) {
+      const pencilSkirt = new T.Mesh(femaleSkirtGeo, skirtMat)
+      pencilSkirt.position.set(0, 0.87, 0)
+      pencilSkirt.scale.set(0.86, 1.05, 0.62)
+      pencilSkirt.castShadow = true
+      pencilSkirt.receiveShadow = true
+      pencilSkirt.userData.noBatch = true
+      body.add(pencilSkirt)
+    }
+    cyl(body, 0x0b121b, 0, 0.94, 0, isFemale ? 0.33 : 0.41, 0.052, isFemale ? 0.23 : 0.27)
+    box(body, chrome, 0, 0.94, isFemale ? 0.122 : 0.142, 0.062, 0.044, 0.018)
+    box(body, shirtCol, 0, 1.31, isFemale ? 0.118 : 0.126, 0.12, 0.23, 0.03)
+    if (isFemale) {
+      // Delicate gold pendant necklace over silk executive blouse
+      cyl(body, goldTrim, 0, 1.37, 0.01, 0.155, 0.014, 0.145)
+      ball(body, goldTrim, 0, 1.32, 0.138, 0.028, 0.032, 0.018)
+    } else {
+      box(body, accentCol, 0, 1.24, 0.148, 0.034, 0.22, 0.016)
+      // Crisp folded pocket square
+      box(body, shirtCol, 0.115, 1.27, 0.142, 0.052, 0.024, 0.014)
+    }
+    for (let j of [-1, 1]) {
+      ball(body, coatCol, j * (isFemale ? 0.188 : 0.22), 1.36, 0, isFemale ? 0.136 : 0.165, 0.136, 0.16)
+      rounded(body, trimCol, j * (isFemale ? 0.074 : 0.088), 1.29, isFemale ? 0.124 : 0.134, 0.056, 0.26, 0.026).rotation.z =
+        -0.28 * j
+    }
+    ball(body, goldTrim, -0.09, 1.30, isFemale ? 0.142 : 0.15, 0.022, 0.022, 0.016)
+  } else if (outfit === 'heritage') {
+    // Authentic Refined Kolkata Heritage Attire: Silk Saree / Anarkali Drape (Female) & Bandhgala Nehru Kurta (Male)!
+    if (isFemale) {
+      // Flowing ankle-length silk saree/Anarkali pleats with shimmering metallic gold zari border!
+      const sareeSkirt = new T.Mesh(sareeDrapeGeo, skirtMat)
+      sareeSkirt.position.set(0, 0.87, 0)
+      sareeSkirt.scale.set(0.95, 1.0, 0.68)
+      sareeSkirt.castShadow = true
+      sareeSkirt.receiveShadow = true
+      sareeSkirt.userData.noBatch = true
+      body.add(sareeSkirt)
+      // Golden zari lower hem border + pleated front highlight
+      cyl(body, goldTrim, 0, 0.29, 0, 0.56, 0.07, 0.41)
+      cyl(body, goldTrim, 0, 0.94, 0, 0.35, 0.048, 0.245)
+      // Sweeping diagonal silk pallu with golden zari trim across chest, left shoulder & cascading down back!
+      rounded(body, trimCol, -0.02, 1.18, 0.132, 0.13, 0.44, 0.032).rotation.z = -0.34
+      rounded(body, goldTrim, 0.035, 1.18, 0.142, 0.032, 0.45, 0.022).rotation.z = -0.34
+      rounded(body, trimCol, -0.08, 1.12, -0.136, 0.15, 0.54, 0.032).rotation.z = 0.22
+      rounded(body, goldTrim, -0.145, 1.12, -0.144, 0.03, 0.54, 0.022).rotation.z = 0.22
+      // Delicate gold choker necklace
+      cyl(body, goldTrim, 0, 1.39, 0.005, 0.148, 0.024, 0.14)
+    } else {
+      // Regal Kolkata Bandhgala / Nehru Jacket over tailored Kurta hem with mandarin collar & brass buttons
+      const kurtaHem = new T.Mesh(coatHemGeo, skirtMat)
+      kurtaHem.position.set(0, 0.83, 0)
+      kurtaHem.scale.set(1.0, 1.08, 0.68)
+      kurtaHem.castShadow = true
+      kurtaHem.receiveShadow = true
+      kurtaHem.userData.noBatch = true
+      body.add(kurtaHem)
+      // Embroidered mandarin stand collar + vertical golden placket & brass buttons
+      cyl(body, trimCol, 0, 1.41, 0, 0.165, 0.075, 0.155)
+      cyl(body, goldTrim, 0, 1.445, 0, 0.168, 0.018, 0.158)
+      rounded(body, goldTrim, 0, 1.24, 0.142, 0.028, 0.34, 0.018)
+      for (let by of [1.34, 1.26, 1.18, 1.10]) {
+        ball(body, goldTrim, 0, by, 0.152, 0.024, 0.024, 0.016)
+      }
+      box(body, accentCol, 0.115, 1.27, 0.144, 0.055, 0.028, 0.015)
+    }
+    for (let j of [-1, 1]) {
+      ball(body, coatCol, j * (isFemale ? 0.195 : 0.218), 1.355, 0, isFemale ? 0.152 : 0.165, 0.145, 0.16)
+    }
   } else {
-    // Embroidered Kolkata kurta placket + cross-body leather satchel
-    rounded(body, 0xf5d696, 0, 1.26, 0.14, 0.036, 0.25, 0.02)
-    rounded(body, 0x523728, 0.16, 0.94, -0.12, 0.15, 0.2, 0.09)
+    // Stealth Moto / Street Jacket: stand collar, diagonal metallic zipper, contrast piping & tactical utility belt!
+    cyl(body, trimCol, 0, 1.40, 0, isFemale ? 0.155 : 0.175, 0.075, isFemale ? 0.145 : 0.165)
+    rounded(body, chrome, 0.03, 1.20, isFemale ? 0.132 : 0.144, 0.018, 0.36, 0.016).rotation.z = -0.18
+    rounded(body, accentCol, -0.02, 1.36, isFemale ? 0.13 : 0.142, 0.12, 0.022, 0.016)
+    cyl(body, 0x0b1017, 0, 0.93, 0, isFemale ? 0.35 : 0.43, 0.07, isFemale ? 0.24 : 0.28)
+    box(body, accentCol, 0, 0.93, isFemale ? 0.126 : 0.146, 0.074, 0.044, 0.024)
+    for (let j of [-1, 1]) {
+      ball(body, trimCol, j * (isFemale ? 0.192 : 0.222), 1.36, 0, isFemale ? 0.142 : 0.172, 0.142, 0.168)
+      rounded(body, accentCol, j * (isFemale ? 0.13 : 0.15), 1.22, isFemale ? 0.118 : 0.13, 0.024, 0.24, 0.016)
+    }
+    if (spy || isPartner) {
+      rounded(body, 0x162436, 0.19, 0.91, 0.02, 0.07, 0.12, 0.1)
+      rounded(body, 0x182636, 0, 1.19, -0.145, isFemale ? 0.24 : 0.27, 0.3, 0.095)
+      box(body, accentCol, 0, 1.24, -0.196, 0.13, 0.022, 0.014)
+    }
   }
   batch(body)
 
-  // Smooth anatomical CapsuleGeometry legs, arms, articulated elbows/knees & curved shoes
+  // Smooth anatomical CapsuleGeometry legs, arms, articulated elbows/knees & tailored footwear
   let legs = [],
     arms = [],
     knees = [],
     elbows = []
-  const trouserCol = spy ? 0x0f1928 : isPartner ? 0x0f2b38 : 0x1d2938
+  const armX = isFemale ? 0.236 : 0.285
+  const legX = isFemale ? 0.098 : 0.112
+  const lowerLegCol =
+    isFemale && (outfit === 'blazer' || outfit === 'trench') ? skinCol : bottomCol
+  const bootCol = outfit === 'heritage' && isFemale ? goldTrim : 0x101724
   for (let i of [-1, 1]) {
-    let l = group(g, i * 0.112, 0.87, 0),
-      a = group(g, i * 0.285, 1.35, 0)
+    let l = group(g, i * legX, 0.87, 0),
+      a = group(g, i * armX, 1.35, 0)
     let knee = group(l, 0, -0.41, 0)
-    // Smooth tapered thigh & calf capsules (seamless overlapping knee silhouette)
-    mesh(l, capsuleGeo, trouserCol, 0, -0.2, 0, 0.195, 0.255, 0.205)
-    mesh(knee, capsuleGeo, trouserCol, 0, -0.18, 0, 0.168, 0.245, 0.178)
-    // Anatomical sculpted shoe with rounded toe & glowing/contrast outsole
-    const shoe = mesh(knee, capsuleGeo, 0x101724, 0, -0.395, 0.055, 0.165, 0.13, 0.14)
+    // Smooth tapered thigh & calf capsules
+    mesh(l, capsuleGeo, bottomCol, 0, -0.2, 0, isFemale ? 0.172 : 0.195, 0.255, isFemale ? 0.18 : 0.205)
+    mesh(
+      knee,
+      capsuleGeo,
+      outfit === 'trench' && isFemale ? 0x131b26 : lowerLegCol,
+      0,
+      -0.18,
+      0,
+      isFemale ? 0.142 : 0.168,
+      0.245,
+      isFemale ? 0.15 : 0.178,
+    )
+    // Tailored footwear (polished Oxford / tall boot / sleek heel pump)
+    const shoe = mesh(knee, capsuleGeo, bootCol, 0, -0.395, 0.052, isFemale ? 0.142 : 0.165, 0.125, 0.135)
     shoe.rotation.x = Math.PI / 2
-    rounded(knee, spy || isPartner ? accentCol : 0xdce4eb, 0, -0.445, 0.055, 0.17, 0.028, 0.3)
+    rounded(knee, isCustomAgent ? accentCol : 0xdce4eb, 0, -0.445, 0.052, isFemale ? 0.146 : 0.17, 0.024, 0.285)
     batch(knee)
     knees.push(knee)
 
-    // Smooth upper arm + articulated forearm + zero-z-fight cuff + smartwatch + rounded hand
+    // Smooth upper arm + articulated forearm + tailored cuff / bangles + smartwatch + rounded hand
     let elbow = group(a, 0, -0.28, 0)
-    mesh(a, capsuleGeo, coatCol, 0, -0.135, 0, 0.148, 0.19, 0.152)
-    mesh(elbow, capsuleGeo, coatCol, 0, -0.115, 0, 0.128, 0.168, 0.132)
-    cyl(elbow, 0xf2f5f8, 0, -0.258, 0, 0.14, 0.048, 0.14)
-    if ((spy || isPartner) && i > 0) {
-      cyl(elbow, accentCol, 0, -0.286, 0, 0.144, 0.032, 0.144)
+    const sleeveUpperCol = coatCol
+    const sleeveLowerCol =
+      isFemale && outfit === 'heritage' ? skinCol : coatCol
+    mesh(a, capsuleGeo, sleeveUpperCol, 0, -0.135, 0, isFemale ? 0.124 : 0.148, 0.19, isFemale ? 0.128 : 0.152)
+    mesh(elbow, capsuleGeo, sleeveLowerCol, 0, -0.115, 0, isFemale ? 0.106 : 0.128, 0.168, isFemale ? 0.11 : 0.132)
+    if (isFemale && outfit === 'heritage') {
+      // Delicate golden bangles at wrist
+      cyl(elbow, goldTrim, 0, -0.245, 0, 0.124, 0.028, 0.124)
+      cyl(elbow, accentCol, 0, -0.272, 0, 0.124, 0.02, 0.124)
+    } else {
+      cyl(elbow, shirtCol, 0, -0.258, 0, isFemale ? 0.118 : 0.14, 0.044, isFemale ? 0.118 : 0.14)
+      if ((spy || isPartner) && i > 0) {
+        cyl(elbow, accentCol, 0, -0.284, 0, isFemale ? 0.122 : 0.144, 0.028, isFemale ? 0.122 : 0.144)
+      }
     }
-    ball(elbow, skinCol, 0, -0.335, 0.01, 0.105, 0.135, 0.11)
+    const handCol = outfit === 'street' ? 0x161d26 : skinCol
+    ball(elbow, handCol, 0, -0.335, 0.01, isFemale ? 0.092 : 0.105, 0.13, isFemale ? 0.096 : 0.11)
 
     if (i < 0 && (spy || isPartner) && carryCase) {
-      // Sleek aluminum atomic-containment briefcase
-      box(elbow, dark, 0, -0.44, 0, 0.075, 0.1, 0.16)
-      rounded(elbow, 0xd8e6f0, 0, -0.64, 0, 0.155, 0.34, 0.5)
+      // Sleek brushed-aluminum atomic containment briefcase
+      box(elbow, dark, 0, -0.44, 0, 0.072, 0.096, 0.155)
+      rounded(elbow, 0xd8e6f0, 0, -0.64, 0, 0.15, 0.33, 0.48)
       for (let j of [-1, 1]) {
-        box(elbow, 0x354d63, 0, -0.64, 0.185 * j, 0.165, 0.345, 0.025)
-        box(elbow, chrome, 0, -0.465, j * 0.16, 0.12, 0.032, 0.06)
+        box(elbow, 0x354d63, 0, -0.64, 0.18 * j, 0.16, 0.335, 0.024)
+        box(elbow, chrome, 0, -0.465, j * 0.155, 0.115, 0.03, 0.058)
       }
-      box(elbow, dark, 0, -0.65, 0, 0.165, 0.038, 0.51)
-      box(elbow, accentCol, 0, -0.61, -0.255, 0.11, 0.048, 0.015)
+      box(elbow, dark, 0, -0.65, 0, 0.16, 0.036, 0.49)
+      box(elbow, accentCol, 0, -0.61, -0.245, 0.105, 0.044, 0.015)
     }
     batch(elbow)
     elbows.push(elbow)
@@ -1163,14 +1629,16 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
   g.userData.legs = legs
   g.userData.knees = knees
   g.userData.props = taskProps
+  g.userData.armX = armX
+  g.userData.appearance = app
   g.userData.resetPose = () => {
     g.rotation.x = 0
     g.rotation.z = 0
     body.position.set(0, 0, 0)
     body.rotation.set(0, 0, 0)
     headGroup.rotation.set(0, 0, 0)
-    arms[0].position.set(-0.285, 1.35, 0)
-    arms[1].position.set(0.285, 1.35, 0)
+    arms[0].position.set(-armX, 1.35, 0)
+    arms[1].position.set(armX, 1.35, 0)
     for (let i of [0, 1]) {
       arms[i].rotation.set(0, 0, 0)
       elbows[i].rotation.set(0, 0, 0)
@@ -1198,8 +1666,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
     // Keep shoulders locked cleanly to the leaning torso during sprint!
     const shY = hipY + 0.45 * ct + bob
     const shZ = 0.45 * st
-    arms[0].position.set(-0.285, shY, shZ)
-    arms[1].position.set(0.285, shY, shZ)
+    arms[0].position.set(-armX, shY, shZ)
+    arms[1].position.set(armX, shY, shZ)
     for (let i of [0, 1]) {
       let swing = i ? s : -s
       legs[i].rotation.set(-swing * (1 + sprintMix * 0.2), 0, 0)
@@ -1213,8 +1681,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
     const up = Math.max(-1, Math.min(1, vy / 5))
     body.rotation.set(0.12 - up * 0.08, 0, 0)
     body.position.set(0, 0.02, 0)
-    arms[0].position.set(-0.285, 1.35, 0)
-    arms[1].position.set(0.285, 1.35, 0)
+    arms[0].position.set(-armX, 1.35, 0)
+    arms[1].position.set(armX, 1.35, 0)
     arms[0].rotation.set(-0.48 - up * 0.32, 0, -0.22)
     arms[1].rotation.set(-0.48 - up * 0.32, 0, 0.22)
     elbows[0].rotation.set(-0.55, 0, 0)
@@ -1228,8 +1696,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
     const breath = Math.sin(t * 2.2) * 0.015
     body.position.set(0, breath, 0)
     body.rotation.set(Math.sin(t * 2.2) * 0.015, Math.sin(t * 0.65) * 0.04, Math.sin(t * 0.9) * 0.018)
-    arms[0].position.set(-0.285, 1.35 + breath, 0)
-    arms[1].position.set(0.285, 1.35 + breath, 0)
+    arms[0].position.set(-armX, 1.35 + breath, 0)
+    arms[1].position.set(armX, 1.35 + breath, 0)
     arms[0].rotation.set(Math.sin(t * 1.4) * 0.03, 0, -0.03)
     arms[1].rotation.set(-Math.sin(t * 1.4) * 0.03, 0, 0.03)
     elbows[0].rotation.set(-0.1, 0, 0)
@@ -1240,8 +1708,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
     body.position.set(0, 0, 0)
     body.rotation.set(0.08, 0, 0)
     headGroup.rotation.set(0, 0, 0)
-    arms[0].position.set(-0.285, 1.35, 0)
-    arms[1].position.set(0.285, 1.35, 0)
+    arms[0].position.set(-armX, 1.35, 0)
+    arms[1].position.set(armX, 1.35, 0)
     for (let i of [0, 1]) {
       legs[i].rotation.set(-1.31, 0, 0)
       knees[i].rotation.set(1.47, 0, 0)
@@ -1273,8 +1741,8 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
     // Lock left & right shoulder joints directly onto the tilted torso's exact shoulder sockets!
     const shY = hipY + shDy * ct + vib
     const shZ = shDy * st
-    arms[0].position.set(-0.285, shY, shZ)
-    arms[1].position.set(0.285, shY, shZ)
+    arms[0].position.set(-armX, shY, shZ)
+    arms[1].position.set(armX, shY, shZ)
 
     // Keep head level on the road ahead and look smoothly into corners!
     headGroup.rotation.set(-tuck * 0.78, -steer * 0.34, -steer * 0.05)
@@ -2648,10 +3116,10 @@ export async function init() {
           vendor.scale.setScalar(0.92)
           vendor.userData.noBatch = true
         }
-        // Bright glowing OPEN • MENU badge below main signboard
+        // Bright clean OPEN · MENU CARD badge below main signboard
         sign(
           detail,
-          '🍽  OPEN  •  MENU CARD',
+          'OPEN  ·  MENU CARD',
           6,
           1.22,
           10.18,
@@ -2716,10 +3184,20 @@ export async function init() {
     batch(f, true)
 
     if (i < 42) {
+      const npcOutfits: AgentOutfit[] = ['heritage', 'blazer', 'street', 'trench', 'heritage', 'blazer']
+      const npcGlasses: AgentGlasses[] = ['none', 'wayfarer', 'none', 'aviator', 'none', 'none']
       let npc = human(
         city,
         false,
         [0xca4541, 0xffc563, 0x009899, 0xcad3e5, 0x5c72b8, 0xd87b3e][i % 6],
+        false,
+        false,
+        {
+          gender: i % 2 === 0 ? 'female' : 'male',
+          outfit: npcOutfits[i % npcOutfits.length],
+          glasses: npcGlasses[i % npcGlasses.length],
+          palette: (i + 1) % AGENT_PALETTES.length,
+        },
       )
       people.push({ npc, x, z, i })
     }

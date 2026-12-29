@@ -692,42 +692,60 @@ export const fabricBump = tile(
 )
 fabricBump.repeat.set(4, 4)
 
-// Stylized character head canvas texture (expressive face + hair/shades/visor)
+// Executive-grade character head canvas texture (distinct Male & Female features, natural eyes, lashes & shading!)
 const faceCache = new Map()
-export function faceTexture(mode: 'spy' | 'partner' | 'npc', skinHex: string, hairHex: string) {
-  const key = `${mode}|${skinHex}|${hairHex}`
+export function faceTexture(
+  mode: 'spy' | 'partner' | 'npc',
+  skinHex: string,
+  hairHex: string,
+  gender: 'male' | 'female' = 'male',
+) {
+  const key = `${mode}|${skinHex}|${hairHex}|${gender}`
   if (faceCache.has(key)) return faceCache.get(key)
+  const isFemale = gender === 'female'
   const tex = tile(
     (c, n) => {
       c.fillStyle = skinHex
       c.fillRect(0, 0, n, n)
-      // Smooth warm sculptural skin lighting + cheek glow + jawline shadow
+      // Smooth warm sculptural facial lighting + cheek contour + soft jawline shadow
       const g = c.createLinearGradient(0, 0, 0, n)
-      g.addColorStop(0, 'rgba(255,244,228,0.16)')
-      g.addColorStop(0.58, 'rgba(0,0,0,0)')
-      g.addColorStop(1, 'rgba(42,18,8,0.3)')
+      g.addColorStop(0, 'rgba(255,248,236,0.18)')
+      g.addColorStop(0.56, 'rgba(0,0,0,0)')
+      g.addColorStop(1, isFemale ? 'rgba(54,24,16,0.22)' : 'rgba(38,18,10,0.32)')
       c.fillStyle = g
       c.fillRect(0, 0, n, n)
 
-      // Hairline wrap across back, sides & top with fine hair strands
+      // Hairline wrap across back, sides & top
       c.fillStyle = hairHex
-      c.fillRect(0, 0, n, n * 0.29)
-      c.fillRect(0, 0, n * 0.28, n * 0.74)
-      c.fillRect(n * 0.72, 0, n * 0.28, n * 0.74)
-      // Sideburns tapering down neatly near ears
-      c.fillRect(n * 0.27, n * 0.27, n * 0.04, n * 0.26)
-      c.fillRect(n * 0.69, n * 0.27, n * 0.04, n * 0.26)
-      // Natural curved brow hairline on front center (u = 0.5)
-      c.beginPath()
-      c.moveTo(n * 0.28, n * 0.27)
-      c.quadraticCurveTo(n * 0.5, n * 0.35, n * 0.72, n * 0.27)
-      c.lineTo(n * 0.72, 0)
-      c.lineTo(n * 0.28, 0)
-      c.closePath()
-      c.fill()
+      c.fillRect(0, 0, n, n * (isFemale ? 0.30 : 0.28))
+      c.fillRect(0, 0, n * (isFemale ? 0.30 : 0.275), n * (isFemale ? 0.86 : 0.72))
+      c.fillRect(n * (isFemale ? 0.70 : 0.725), 0, n * (isFemale ? 0.30 : 0.275), n * (isFemale ? 0.86 : 0.72))
+      if (!isFemale) {
+        // Tapered executive sideburns near ears
+        c.fillRect(n * 0.27, n * 0.27, n * 0.038, n * 0.24)
+        c.fillRect(n * 0.692, n * 0.27, n * 0.038, n * 0.24)
+        // Crisp groomed forehead hairline
+        c.beginPath()
+        c.moveTo(n * 0.28, n * 0.26)
+        c.quadraticCurveTo(n * 0.5, n * 0.34, n * 0.72, n * 0.26)
+        c.lineTo(n * 0.72, 0)
+        c.lineTo(n * 0.28, 0)
+        c.closePath()
+        c.fill()
+      } else {
+        // Soft curved side-parted framing hairline for female agents
+        c.beginPath()
+        c.moveTo(n * 0.28, n * 0.34)
+        c.quadraticCurveTo(n * 0.43, n * 0.36, n * 0.56, n * 0.28)
+        c.quadraticCurveTo(n * 0.66, n * 0.33, n * 0.72, n * 0.34)
+        c.lineTo(n * 0.72, 0)
+        c.lineTo(n * 0.28, 0)
+        c.closePath()
+        c.fill()
+      }
 
       const cx = n * 0.5
-      // Soft natural cheek warmth
+      // Subtle cheekbone blush warmth
       for (const side of [-1, 1]) {
         const bg = c.createRadialGradient(
           cx + side * 24,
@@ -735,73 +753,101 @@ export function faceTexture(mode: 'spy' | 'partner' | 'npc', skinHex: string, ha
           2,
           cx + side * 24,
           n * 0.6,
-          16,
+          17,
         )
-        bg.addColorStop(0, 'rgba(218,100,88,0.22)')
+        bg.addColorStop(0, isFemale ? 'rgba(222,98,94,0.28)' : 'rgba(205,105,88,0.16)')
         bg.addColorStop(1, 'rgba(218,100,88,0)')
         c.fillStyle = bg
-        c.fillRect(cx + side * 24 - 16, n * 0.6 - 16, 32, 32)
+        c.fillRect(cx + side * 24 - 17, n * 0.6 - 17, 34, 34)
       }
 
-      // Contoured natural eyebrows
+      // Contoured natural eyebrows (sculpted arch for female, fuller executive brow for male)
       c.strokeStyle = hairHex
-      c.lineWidth = 4.2
+      c.lineWidth = isFemale ? 3.0 : 4.4
       c.lineCap = 'round'
       for (const side of [-1, 1]) {
         c.beginPath()
-        c.moveTo(cx + side * 9, n * 0.43)
-        c.quadraticCurveTo(cx + side * 20, n * 0.4, cx + side * 30, n * 0.435)
+        if (isFemale) {
+          c.moveTo(cx + side * 9, n * 0.432)
+          c.quadraticCurveTo(cx + side * 20, n * 0.392, cx + side * 30, n * 0.428)
+        } else {
+          c.moveTo(cx + side * 8.5, n * 0.43)
+          c.quadraticCurveTo(cx + side * 19, n * 0.408, cx + side * 30, n * 0.432)
+        }
         c.stroke()
       }
 
-      // Detailed expressive eyes (for all characters — spy/partner wear 3D sculpted shades/visor on top!)
+      // Expressive realistic eyes with iris depth, catchlight & refined lashes
       for (const side of [-1, 1]) {
         const ex = cx + side * 18
-        c.fillStyle = '#fafbff'
+        c.fillStyle = '#fafcff'
         c.beginPath()
-        c.ellipse(ex, n * 0.51, 9.5, 6.2, 0, 0, Math.PI * 2)
+        c.ellipse(ex, n * 0.51, isFemale ? 10.2 : 9.2, isFemale ? 6.8 : 5.8, 0, 0, Math.PI * 2)
         c.fill()
-        // Colored iris
-        c.fillStyle = mode === 'spy' ? '#1e3c4c' : mode === 'partner' ? '#184b5c' : '#332018'
+        // Natural rich iris
+        c.fillStyle = mode === 'spy' ? '#1c3e4f' : mode === 'partner' ? '#184b5c' : '#2d1c15'
         c.beginPath()
-        c.arc(ex, n * 0.51, 5.1, 0, Math.PI * 2)
+        c.arc(ex, n * 0.51, isFemale ? 5.4 : 4.9, 0, Math.PI * 2)
         c.fill()
         // Pupil
-        c.fillStyle = '#0e0c12'
+        c.fillStyle = '#0c0b10'
         c.beginPath()
         c.arc(ex, n * 0.51, 2.7, 0, Math.PI * 2)
         c.fill()
-        // Specular catchlight
+        // Crisp specular catchlight
         c.fillStyle = '#ffffff'
         c.beginPath()
-        c.arc(ex - 1.8, n * 0.494, 1.7, 0, Math.PI * 2)
+        c.arc(ex - 1.8, n * 0.493, 1.7, 0, Math.PI * 2)
         c.fill()
-        // Upper lash line
-        c.strokeStyle = '#1b1418'
-        c.lineWidth = 2.4
+        // Upper lash line (subtle winged liner accent for female agents)
+        c.strokeStyle = '#181216'
+        c.lineWidth = isFemale ? 3.1 : 2.3
         c.beginPath()
-        c.arc(ex, n * 0.52, 9.2, Math.PI * 1.12, Math.PI * 1.88)
+        c.arc(ex, n * 0.52, isFemale ? 10.0 : 9.0, Math.PI * 1.1, Math.PI * 1.9)
         c.stroke()
+        if (isFemale) {
+          c.beginPath()
+          c.moveTo(ex + side * 9.2, n * 0.502)
+          c.lineTo(ex + side * 13.0, n * 0.486)
+          c.stroke()
+        }
       }
 
-      // Subtle nose contour & confident natural smile
-      c.fillStyle = 'rgba(65,28,16,0.22)'
+      // Subtle nose bridge shadow & refined natural lips
+      c.fillStyle = 'rgba(65,28,16,0.18)'
       c.beginPath()
-      c.ellipse(cx, n * 0.61, 4.5, 2.6, 0, 0, Math.PI * 2)
+      c.ellipse(cx, n * 0.61, isFemale ? 3.6 : 4.5, 2.3, 0, 0, Math.PI * 2)
       c.fill()
-      c.strokeStyle = '#6c2d23'
-      c.lineWidth = 3.2
-      c.lineCap = 'round'
-      c.beginPath()
-      c.moveTo(cx - 11, n * 0.695)
-      c.quadraticCurveTo(cx, n * 0.745, cx + 11, n * 0.695)
-      c.stroke()
-      c.strokeStyle = 'rgba(255,210,190,0.35)'
-      c.lineWidth = 1.6
-      c.beginPath()
-      c.moveTo(cx - 7, n * 0.728)
-      c.quadraticCurveTo(cx, n * 0.748, cx + 7, n * 0.728)
-      c.stroke()
+      if (isFemale) {
+        // Refined sculpted rose-terracotta lips
+        c.fillStyle = '#a8474b'
+        c.beginPath()
+        c.moveTo(cx - 11.5, n * 0.695)
+        c.quadraticCurveTo(cx - 4.5, n * 0.675, cx, n * 0.688)
+        c.quadraticCurveTo(cx + 4.5, n * 0.675, cx + 11.5, n * 0.695)
+        c.quadraticCurveTo(cx, n * 0.742, cx - 11.5, n * 0.695)
+        c.closePath()
+        c.fill()
+        c.strokeStyle = 'rgba(255,215,210,0.45)'
+        c.lineWidth = 1.4
+        c.beginPath()
+        c.moveTo(cx - 5, n * 0.715)
+        c.quadraticCurveTo(cx, n * 0.728, cx + 5, n * 0.715)
+        c.stroke()
+      } else {
+        // Clean executive jaw shadow + confident smile
+        c.fillStyle = 'rgba(28,18,16,0.08)'
+        c.beginPath()
+        c.ellipse(cx, n * 0.74, 24, 15, 0, 0, Math.PI * 2)
+        c.fill()
+        c.strokeStyle = '#682c22'
+        c.lineWidth = 3.1
+        c.lineCap = 'round'
+        c.beginPath()
+        c.moveTo(cx - 11, n * 0.695)
+        c.quadraticCurveTo(cx, n * 0.738, cx + 11, n * 0.695)
+        c.stroke()
+      }
     },
     256,
     false,

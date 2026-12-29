@@ -1,11 +1,19 @@
 import { pair } from './pair'
-import { human, scene, renderer, sign } from './world'
+import {
+  human,
+  scene,
+  renderer,
+  sign,
+  normalizeAppearance,
+  DEFAULT_APPEARANCE,
+} from './world'
 import { cases } from './cases'
 
-const id = crypto.getRandomValues(new Uint32Array(1))[0],
-  ghost = human(scene, false, 0x0f3b4a, true)
+const id = crypto.getRandomValues(new Uint32Array(1))[0]
+let ghost = human(scene, false, 0x0f3b4a, true, true, DEFAULT_APPEARANCE)
 ghost.visible = false
-const tag = sign(ghost, 'AGENT', 0, 2.26, 0, 1.85, 0.38, '#071b2d', '#58ffdc', 256)
+let tag = sign(ghost, 'AGENT', 0, 2.26, 0, 1.85, 0.38, '#071b2d', '#58ffdc', 256)
+let lastPeerAppearanceKey = JSON.stringify(DEFAULT_APPEARANCE)
 
 export const CHAT_PRESETS = [
   'Meet me outside the tower.',
@@ -647,6 +655,7 @@ export function join(room, pin, address, getState, direct = '') {
           typeof m.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(m.color)
             ? m.color
             : '#58ffdc',
+        appearance: normalizeAppearance(m.appearance),
         live: Boolean(m.live),
       }
       const uiChanged =
@@ -790,6 +799,19 @@ export function join(room, pin, address, getState, direct = '') {
 
 export function animatePeer(tower, floor, time, cam) {
   let p = duo.peer
+  if (p && p.appearance) {
+    const appKey = JSON.stringify(p.appearance)
+    if (appKey !== lastPeerAppearanceKey) {
+      lastPeerAppearanceKey = appKey
+      const prevPos = ghost.position.clone()
+      const prevRotY = ghost.rotation.y
+      scene.remove(ghost)
+      ghost = human(scene, false, 0x0f3b4a, true, true, p.appearance)
+      ghost.position.copy(prevPos)
+      ghost.rotation.y = prevRotY
+      tag = sign(ghost, lastTagText || 'AGENT', 0, 2.26, 0, 1.85, 0.38, '#071b2d', '#58ffdc', 256)
+    }
+  }
   ghost.visible = !!p && tower === p.tower && (!tower || floor === p.floor)
   if (!ghost.visible) {
     wasGhostVisible = false

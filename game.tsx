@@ -35,6 +35,13 @@ import {
   activeVaultAccent,
   setRoadWetness,
   getSignalState,
+  AGENT_PALETTES,
+  AGENT_OUTFITS,
+  AGENT_GLASSES,
+  DEFAULT_APPEARANCE,
+  normalizeAppearance,
+  type AgentAppearance,
+  type AgentGender,
   type SignalColor,
 } from './world'
 import {
@@ -193,6 +200,164 @@ function logoMark(size = 76, animated = false) {
   )
 }
 
+// Unified 15px crisp SVG line icon set (1.75px stroke, inherits text color role — zero emoji chrome clutter)
+function uiIcon(
+  name:
+    | 'points'
+    | 'bag'
+    | 'energy'
+    | 'sun'
+    | 'rain'
+    | 'wet'
+    | 'agent'
+    | 'map'
+    | 'brief'
+    | 'menu'
+    | 'food'
+    | 'mic'
+    | 'chat'
+    | 'star'
+    | 'car'
+    | 'pin'
+    | 'alert'
+    | 'check',
+) {
+  const p = {
+    className: 'ui-ico',
+    width: 15,
+    height: 15,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.85,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  }
+  switch (name) {
+    case 'points':
+      return (
+        <svg {...p}>
+          <path d="M12 3l7 9-7 9-7-9 7-9z" />
+        </svg>
+      )
+    case 'bag':
+      return (
+        <svg {...p}>
+          <rect x="3" y="7" width="18" height="13" rx="2" />
+          <path d="M9 7V5a2 2 0 012-2h2a2 2 0 012 2v2" />
+        </svg>
+      )
+    case 'energy':
+      return (
+        <svg {...p}>
+          <path d="M12 20.5s-7.5-4.8-7.5-10.2A4.5 4.5 0 0112 6.8a4.5 4.5 0 017.5 3.5c0 5.4-7.5 10.2-7.5 10.2z" />
+        </svg>
+      )
+    case 'sun':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+        </svg>
+      )
+    case 'rain':
+      return (
+        <svg {...p}>
+          <path d="M6 15a4 4 0 01-.8-7.9A5.5 5.5 0 0116 6a4 4 0 011 7.9" />
+          <path d="M8 18l-1 3m5-3l-1 3m5-3l-1 3" />
+        </svg>
+      )
+    case 'wet':
+      return (
+        <svg {...p}>
+          <path d="M12 3.5l5.5 7.4a6.5 6.5 0 11-11 0L12 3.5z" />
+        </svg>
+      )
+    case 'agent':
+      return (
+        <svg {...p}>
+          <circle cx="12" cy="8" r="4" />
+          <path d="M5 20a7 7 0 0114 0" />
+        </svg>
+      )
+    case 'map':
+      return (
+        <svg {...p}>
+          <path d="M9 18l-6 3V6l6-3 6 3 6-3v15l-6 3-6-3z" />
+          <path d="M9 3v15m6-12v15" />
+        </svg>
+      )
+    case 'brief':
+      return (
+        <svg {...p}>
+          <path d="M6 3h9l4 4v14H6V3z" />
+          <path d="M14 3v5h5M9 12h6M9 16h4" />
+        </svg>
+      )
+    case 'menu':
+      return (
+        <svg {...p}>
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      )
+    case 'food':
+      return (
+        <svg {...p}>
+          <path d="M4 10h13v3a5 5 0 01-5 5H9a5 5 0 01-5-5v-3z" />
+          <path d="M17 11h2a2 2 0 010 4h-2M7 6v2m4-3v3" />
+        </svg>
+      )
+    case 'mic':
+      return (
+        <svg {...p}>
+          <rect x="9" y="3" width="6" height="11" rx="3" />
+          <path d="M5 11a7 7 0 0014 0M12 18v3" />
+        </svg>
+      )
+    case 'chat':
+      return (
+        <svg {...p}>
+          <path d="M4 5h16v11H8l-4 4V5z" />
+        </svg>
+      )
+    case 'star':
+      return (
+        <svg {...p}>
+          <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9L12 3z" />
+        </svg>
+      )
+    case 'car':
+      return (
+        <svg {...p}>
+          <path d="M5 14l1.5-5h11L19 14v4h-2v-1H7v1H5v-4z" />
+          <circle cx="8" cy="14" r="1" />
+          <circle cx="16" cy="14" r="1" />
+        </svg>
+      )
+    case 'pin':
+      return (
+        <svg {...p}>
+          <path d="M12 21s6-5.4 6-11a6 6 0 10-12 0c0 5.6 6 11 6 11z" />
+          <circle cx="12" cy="10" r="2" />
+        </svg>
+      )
+    case 'alert':
+      return (
+        <svg {...p}>
+          <path d="M12 3l9 16H3l9-16z" />
+          <path d="M12 9v4m0 3h.01" />
+        </svg>
+      )
+    case 'check':
+      return (
+        <svg {...p}>
+          <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+      )
+  }
+}
+
 const root = createRoot(document.querySelector('#ui'))
 let splashPhase: 'loading' | 'ready' | 'fade' | 'done' = 'loading',
   splashMsg = 'Initializing Kolkata 3D Engine…',
@@ -224,12 +389,12 @@ function renderSplash() {
   )
 }
 renderSplash()
-const seated = human(scene, true, 0x239c91, false, false)
+let seated = human(scene, true, 0x239c91, false, false, DEFAULT_APPEARANCE)
 seated.scale.setScalar(0.76)
 seated.userData.sit()
 seated.visible = false
-const spy = human(scene, true),
-  pos = spy.position
+let spy = human(scene, true, 0x239c91, false, true, DEFAULT_APPEARANCE)
+let pos = spy.position
 pos.set(0, 0.17, 11.6)
 const ops = [0, 1, 4, 5, 6, 8, 11, 13]
 const VALID_CONTRACTS = new Set(CONTRACTS.map((c) => c.id))
@@ -259,9 +424,42 @@ function freshSave() {
     upgrades: { cryo: 0, boots: 0, scrambler: 0 },
     contracts: [],
     actsSeen: [],
+    appearance: { ...DEFAULT_APPEARANCE },
   }
 }
 let save: any = freshSave()
+function rebuildPlayerAvatar(patch?: Partial<AgentAppearance>, saveChanges = false) {
+  const nextApp = normalizeAppearance(
+    patch ? { ...(save.appearance || DEFAULT_APPEARANCE), ...patch } : save.appearance,
+  )
+  save.appearance = nextApp
+  const prevPos = pos.clone()
+  const prevRotY = spy.rotation.y
+  const prevVis = spy.visible
+  const seatParent = seated.parent || scene
+  const seatPos = seated.position.clone()
+  const seatVis = seated.visible
+
+  scene.remove(spy)
+  seatParent.remove(seated)
+
+  spy = human(scene, true, 0x239c91, false, true, nextApp)
+  spy.position.copy(prevPos)
+  spy.rotation.y = prevRotY
+  spy.visible = prevVis
+  pos = spy.position
+
+  seated = human(seatParent, true, 0x239c91, false, false, nextApp)
+  seated.scale.setScalar(0.76)
+  seated.position.copy(seatPos)
+  seated.userData.sit()
+  seated.visible = seatVis
+
+  if (saveChanges) {
+    persist()
+    draw()
+  }
+}
 function applyRawSave(raw) {
   if (!raw || typeof raw !== 'object') return
   const clampInt = (v, min, max, fallback) =>
@@ -318,6 +516,7 @@ function applyRawSave(raw) {
     ),
   ]
   save.actsSeen = uniqInts(raw.actsSeen, 4).filter((x) => x >= 1)
+  save.appearance = normalizeAppearance(raw.appearance)
   if (
     save.op &&
     (!save.briefed ||
@@ -333,6 +532,7 @@ function loadSave() {
   } catch {}
 }
 loadSave()
+rebuildPlayerAvatar()
 function claimableContracts() {
   return CONTRACTS.filter((c) => !save.contracts.includes(c.id) && c.check(save))
 }
@@ -414,6 +614,7 @@ function loadAccountSave(cloudSave: any, isNewAccount = false) {
     applyRawSave(freshSave())
   }
   notifiedContracts = new Set(claimableContracts().map((c) => c.id))
+  rebuildPlayerAvatar()
   route()
   persist()
 }
@@ -421,6 +622,7 @@ function signOutAndSwitch() {
   leave()
   logoutAgent().then(() => {
     applyRawSave(freshSave())
+    rebuildPlayerAvatar()
     try {
       localStorage.removeItem('vice2')
     } catch {}
@@ -466,7 +668,9 @@ let modal = 'intro',
     editServer: false,
   },
   multiTab: 'lobby' | 'lan' | 'direct' = 'lobby',
-  agentColor = '#58ffdc',
+  agentColor = '#3ce0c0',
+  wardrobeYaw = 0,
+  wardrobeReturn = '',
   resetConfirm = false,
   activeShop: null | { i: number; name: string; x: number; z: number } = null,
   bagAnim: null | { start: number; len: number; item: string } = null,
@@ -596,7 +800,8 @@ function share() {
     callsign: auth.user?.callsign || 'Agent',
     level: agentLevel(),
     caseIndex: save.index,
-    color: auth.user?.color || '#58ffdc',
+    color: auth.user?.color || '#3ce0c0',
+    appearance: normalizeAppearance(save.appearance),
   }
 }
 function locationText(p) {
@@ -1655,6 +1860,145 @@ function panel() {
         </>
       )
     }
+    case 'wardrobe': {
+      const app = normalizeAppearance(save.appearance)
+      return (
+        <>
+          <small>Operative Profile · Live 3D Preview</small>
+          <h2 style={{ marginBottom: 4 }}>Agent Wardrobe</h2>
+          <p className="subtle" style={{ margin: '0 0 6px' }}>
+            Choose operative identity, attire, color, and eyewear live in 3D.
+          </p>
+
+          <section className="wardrobe-sec">
+            <span className="field-label">Operative Identity</span>
+            <div className="seg-row">
+              {(['male', 'female'] as AgentGender[]).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  className={app.gender === g ? 'primary' : ''}
+                  onClick={() => {
+                    rebuildPlayerAvatar({ gender: g }, true)
+                    note(g === 'female' ? 540 : 440, 0.08)
+                  }}
+                >
+                  {g === 'male' ? 'Male Agent' : 'Female Agent'}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="wardrobe-sec">
+            <span className="field-label">Attire &amp; Dress</span>
+            <div className="option-grid">
+              {AGENT_OUTFITS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  className={'option-card' + (app.outfit === o.id ? ' option-active' : '')}
+                  onClick={() => {
+                    rebuildPlayerAvatar({ outfit: o.id }, true)
+                    note(480, 0.08)
+                  }}
+                >
+                  <strong>{o.name}</strong>
+                  <span>{o.desc}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="wardrobe-sec">
+            <div className="color-row">
+              <span className="field-label">Fabric Palette</span>
+              <span className="subtle-inline">
+                {AGENT_PALETTES[app.palette]?.name || 'Midnight Navy'}
+              </span>
+            </div>
+            <div className="swatch-row">
+              {AGENT_PALETTES.map((pal) => (
+                <button
+                  key={pal.id}
+                  type="button"
+                  title={pal.name}
+                  className={'swatch' + (app.palette === pal.id ? ' swatch-active' : '')}
+                  style={{ background: pal.swatch }}
+                  onClick={() => {
+                    rebuildPlayerAvatar({ palette: pal.id }, true)
+                    note(510, 0.07)
+                  }}
+                  aria-label={pal.name}
+                />
+              ))}
+            </div>
+          </section>
+
+          <section className="wardrobe-sec">
+            <span className="field-label">Sunglasses &amp; Eyewear</span>
+            <div className="option-grid">
+              {AGENT_GLASSES.map((gl) => (
+                <button
+                  key={gl.id}
+                  type="button"
+                  className={'option-card' + (app.glasses === gl.id ? ' option-active' : '')}
+                  onClick={() => {
+                    rebuildPlayerAvatar({ glasses: gl.id }, true)
+                    note(560, 0.07)
+                  }}
+                >
+                  <strong>{gl.name}</strong>
+                  <span>{gl.desc}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="wardrobe-sec">
+            <span className="field-label">3D Inspection Angle</span>
+            <div className="seg-row seg-4">
+              {[
+                ['Front', 0],
+                ['Left', -Math.PI / 2],
+                ['Back', Math.PI],
+                ['Right', Math.PI / 2],
+              ].map(([lbl, ang]) => (
+                <button
+                  key={String(lbl)}
+                  type="button"
+                  className={Math.abs(wardrobeYaw - Number(ang)) < 0.15 ? 'primary' : ''}
+                  onClick={() => {
+                    wardrobeYaw = Number(ang)
+                    draw()
+                  }}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="btn-row" style={{ marginTop: 14 }}>
+            {b(
+              'Save & Return',
+              () => {
+                const back = wardrobeReturn
+                wardrobeReturn = ''
+                show(back)
+                inform(
+                  'Operative updated: ' +
+                    (app.gender === 'female' ? 'Female' : 'Male') +
+                    ' · ' +
+                    (AGENT_OUTFITS.find((x) => x.id === app.outfit)?.name || 'Tactical Trench'),
+                )
+              },
+              false,
+              'primary',
+            )}
+          </div>
+        </>
+      )
+    }
     case 'login': {
       const colors = ['#58ffdc', '#ffc45e', '#64b8ff', '#ff7a90', '#96ff7a', '#c99bff']
       const serverHost = (loginForm.serverUrl || auth.server || '').replace(/^https?:\/\//, '')
@@ -1931,7 +2275,24 @@ function panel() {
                 autoComplete="new-password"
               />
               <div className="color-row">
-                <small>BADGE COLOR</small>
+                <span className="field-label">Operative</span>
+                <div className="seg-mini">
+                  {(['male', 'female'] as AgentGender[]).map((g) => (
+                    <button
+                      type="button"
+                      key={g}
+                      className={
+                        normalizeAppearance(save.appearance).gender === g ? 'primary' : ''
+                      }
+                      onClick={() => rebuildPlayerAvatar({ gender: g }, true)}
+                    >
+                      {g === 'male' ? 'Male' : 'Female'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="color-row">
+                <span className="field-label">Badge Color</span>
                 <div>
                   {colors.map((c) => (
                     <button
@@ -1951,7 +2312,7 @@ function panel() {
                 </div>
               </div>
               <button type="submit" className="primary" disabled={auth.busy}>
-                {auth.busy ? 'Creating profile…' : 'Create Agent & Play →'}
+                {auth.busy ? 'Creating profile…' : 'Create Agent & Play'}
               </button>
             </form>
           )}
@@ -1976,7 +2337,24 @@ function panel() {
                 placeholder="Choose local callsign"
               />
               <div className="color-row">
-                <small>BADGE COLOR</small>
+                <span className="field-label">Operative</span>
+                <div className="seg-mini">
+                  {(['male', 'female'] as AgentGender[]).map((g) => (
+                    <button
+                      type="button"
+                      key={g}
+                      className={
+                        normalizeAppearance(save.appearance).gender === g ? 'primary' : ''
+                      }
+                      onClick={() => rebuildPlayerAvatar({ gender: g }, true)}
+                    >
+                      {g === 'male' ? 'Male' : 'Female'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="color-row">
+                <span className="field-label">Badge Color</span>
                 <div>
                   {colors.map((c) => (
                     <button
@@ -1996,7 +2374,7 @@ function panel() {
                 </div>
               </div>
               <button type="submit" className="primary">
-                Continue as Guest →
+                Continue as Guest
               </button>
             </form>
           )}
@@ -2004,24 +2382,26 @@ function panel() {
         </>
       )
     }
-    case 'intro':
+    case 'intro': {
+      const app = normalizeAppearance(save.appearance)
+      const outfitName = AGENT_OUTFITS.find((o) => o.id === app.outfit)?.name || 'Tactical Trench'
       return (
         <>
           <div className="intro-brand">
-            {logoMark(54, false)}
+            {logoMark(52, false)}
             <div>
-              <small>◈ KOLKATA / OPERATION: VALENCE SHADOW</small>
+              <small>Kolkata Division · Operation Valence Shadow</small>
               {auth.user && (
                 <div className="agent-chip">
                   <span
                     className="dot"
                     style={{
-                      background: lobby.connected ? '#4dff9b' : auth.user.color,
+                      background: lobby.connected ? '#4de39a' : auth.user.color,
                     }}
                   />
                   <b>{auth.user.callsign}</b>
                   {!auth.user.guest ? ' (@' + auth.user.username + ')' : ''} ·{' '}
-                  {auth.user.agentId} · LVL {agentLevel()}
+                  {auth.user.agentId} · Level {agentLevel()}
                   {auth.user.guest ? ' · Offline' : lobby.connected ? ' · Online' : ''}
                 </div>
               )}
@@ -2032,12 +2412,33 @@ function panel() {
             <br />
             <em>HEIST</em>
           </h1>
-          <h3>PERIODIC VICE · 3 ACTS · 01—15</h3>
+          <h3>Periodic Vice · 3 Acts · Files 01–15</h3>
           {language()}
           <p>{onboarding[save.language]}</p>
-          {b(
-            save.done.length ? 'Resume operation' : 'Start mission　 →',
-            () => {
+          <div className="btn-row">
+            {b(
+              save.done.length ? 'Resume Operation' : 'Start Mission',
+              () => {
+                audio(() =>
+                  exposed && !paused() && timer < 5
+                    ? 'alert'
+                    : inside
+                      ? 'lab'
+                      : ride?.userData.type,
+                )
+                show(classified() ? 'contact' : save.op ? 'op' : 'brief')
+              },
+              false,
+              'primary',
+            )}
+            {b('Customize Agent', () => {
+              wardrobeYaw = 0
+              wardrobeReturn = 'intro'
+              show('wardrobe')
+            })}
+          </div>
+          <div className="btn-row">
+            {b('Select Chapter', () => {
               audio(() =>
                 exposed && !paused() && timer < 5
                   ? 'alert'
@@ -2045,54 +2446,45 @@ function panel() {
                     ? 'lab'
                     : ride?.userData.type,
               )
-              show(classified() ? 'contact' : save.op ? 'op' : 'brief')
-            },
-            false,
-            'primary',
-          )}
-          {b('Choose class', () => {
-            audio(() =>
-              exposed && !paused() && timer < 5
-                ? 'alert'
-                : inside
-                  ? 'lab'
-                  : ride?.userData.type,
-            )
-            show('cases')
-          })}
-          {b('Multiplayer Lobby', () => {
-            audio(() =>
-              exposed && !paused() && timer < 5
-                ? 'alert'
-                : inside
-                  ? 'lab'
-                  : ride?.userData.type,
-            )
-            multiTab = 'lobby'
-            show('multi')
-          })}
-          {b(auth.user?.guest ? 'Sign In' : 'Sign Out', () => {
-            if (auth.user?.guest) {
-              loginTab = 'login'
-              auth.error = ''
-              show('login')
-            } else {
-              signOutAndSwitch()
-            }
-          })}
-          {save.done.length > 0 &&
-            b('Field Dossier', () => {
-              dossierTab = 'story'
-              show('dossier')
+              show('cases')
             })}
-          <p>
-            Left stick to move · Swipe right to look
+            {b('Multiplayer Lobby', () => {
+              audio(() =>
+                exposed && !paused() && timer < 5
+                  ? 'alert'
+                  : inside
+                    ? 'lab'
+                    : ride?.userData.type,
+              )
+              multiTab = 'lobby'
+              show('multi')
+            })}
+            {save.done.length > 0 &&
+              b('Field Dossier', () => {
+                dossierTab = 'story'
+                show('dossier')
+              })}
+            {b(auth.user?.guest ? 'Sign In' : 'Sign Out', () => {
+              if (auth.user?.guest) {
+                loginTab = 'login'
+                auth.error = ''
+                show('login')
+              } else {
+                signOutAndSwitch()
+              }
+            })}
+          </div>
+          <div className="note-meta-bar">
+            Active operative: {app.gender === 'female' ? 'Female' : 'Male'} · {outfitName}
+          </div>
+          <p className="controls-note">
+            Touch: Left stick to move, swipe right to look.
             <br />
-            Keyboard · WASD, Shift sprint/turbo, drag, E interact, B bag, J
-            dossier
+            Keyboard: WASD to move, Shift to sprint or boost, E to interact, B for lab, J for dossier.
           </p>
         </>
       )
+    }
     case 'cases':
       return (
         <>
@@ -2578,12 +2970,14 @@ function panel() {
       return (
         <>
           <small>{menu.category}</small>
-          <h2>🍽 {activeShop.name}</h2>
+          <h2>{activeShop.name}</h2>
           <p className="subtle">{menu.tagline}</p>
           <div className="energy-strip">
             <div>
-              <strong>♥ {save.hp} / 100 Energy</strong>
-              <span className="pts-tag">◆ {save.pts} pts</span>
+              <strong>
+                {uiIcon('energy')} Energy {save.hp} / 100
+              </strong>
+              <span className="pts-tag">{save.pts} pts</span>
             </div>
             <div className="energy-track">
               <div
@@ -2606,14 +3000,14 @@ function panel() {
                     <div className="subtle">{dish.desc}</div>
                     <div className="menu-badges">
                       <span className="price-badge">
-                        {dish.price === 0 ? 'FREE' : '◆ ' + dish.price + ' pts'}
+                        {dish.price === 0 ? 'Complimentary' : dish.price + ' pts'}
                       </span>
                       <span className="energy-badge">
-                        +{dish.energy} ♥ Energy
+                        +{dish.energy} Energy
                       </span>
                       {dish.buffSec && (
                         <span className="buff-badge">
-                          ⚡ +{dish.buffSec}s Speed
+                          +{dish.buffSec}s Sprint Boost
                         </span>
                       )}
                     </div>
@@ -3577,16 +3971,28 @@ function panel() {
                   />
                 </div>
                 <p>
-                  Points: ◆ {save.pts} · Clean analyses: {save.cleanSolves || 0}{' '}
+                  Points: {save.pts} · Clean analyses: {save.cleanSolves || 0}{' '}
                   · Best streak: ×{save.bestStreak || 0} · Upper archives:{' '}
                   {save.archives.length}
                 </p>
                 <p>
                   Upgrades: Cryo Lv.{save.upgrades?.cryo || 0} · Boots Lv.
                   {save.upgrades?.boots || 0} · Scrambler{' '}
-                  {save.upgrades?.scrambler ? 'ON' : 'OFF'} · Boxes {save.cap}/5
+                  {save.upgrades?.scrambler ? 'Active' : 'Off'} · Boxes {save.cap}/5
                 </p>
-                <p>Badges: {save.badges.join(' / ') || 'None yet'}</p>
+                <p>Commendations: {save.badges.join(' · ') || 'None yet'}</p>
+                <div className="btn-row" style={{ marginTop: 10 }}>
+                  {b(
+                    'Customize Agent Appearance',
+                    () => {
+                      wardrobeYaw = 0
+                      wardrobeReturn = 'dossier'
+                      show('wardrobe')
+                    },
+                    false,
+                    'primary',
+                  )}
+                </div>
               </section>
               <section>
                 <small>SAVE DATA</small>
@@ -3625,122 +4031,138 @@ function panel() {
         </>
       )
     }
-    case 'more':
+    case 'more': {
+      const app = normalizeAppearance(save.appearance)
+      const outfitName = AGENT_OUTFITS.find((o) => o.id === app.outfit)?.name || 'Tactical Trench'
       return (
         <>
           <small>
-            LVL {agentLevel()} · {save.done.length}/15 STORY FILES
+            Level {agentLevel()} · {save.done.length} of 15 Story Files
           </small>
           <h2>{rank()}</h2>
-          <small>BRIEFING LANGUAGE</small>
+          <span className="field-label">Briefing Language</span>
           {language()}
-          <p>
-            {save.done.length}/15 cases · {save.rescued.length}/8 recoveries ·{' '}
-            {save.badges.join(' / ') || 'Start your first case'}
+          <p className="subtle" style={{ marginTop: 10 }}>
+            {save.done.length}/15 cases cleared · {save.rescued.length}/8 recoveries ·{' '}
+            {save.badges.join(' · ') || 'No commendations logged yet'}
           </p>
-          {b(
-            claimableContracts().length
-              ? 'Field Dossier ★' + claimableContracts().length
-              : 'Field Dossier',
-            () => {
-              dossierTab = claimableContracts().length ? 'contracts' : 'story'
-              show('dossier')
-            },
-            false,
-            'primary',
-          )}
-          {b('Cases', () => show('cases'))}
-          {b('School mode ' + (save.school ? 'ON' : 'OFF'), () => {
-            save.school = !save.school
-            persist()
-          })}
-          {b('Music ' + (music ? 'ON' : 'OFF'), mute)}
-          {b(
-            'Drone',
-            () => {
-              drone = !drone
-              show()
-            },
-            !!inside,
-          )}
-          {b('🍽 Nearest Restaurant', routeToNearestFood, !!inside)}
-          {b(
-            'Weather: ' +
-              (weatherMode === 'auto'
-                ? 'Auto Monsoon'
-                : weatherMode === 'clear'
-                  ? 'Clear & Dry'
-                  : 'Monsoon Rain'),
-            () => {
-              weatherMode =
-                weatherMode === 'auto'
-                  ? 'rain'
-                  : weatherMode === 'rain'
-                    ? 'clear'
-                    : 'auto'
-              if (weatherMode === 'clear') {
-                rain = 0
-                wetness = 0
-                setRoadWetness(0)
-              } else if (weatherMode === 'rain') {
-                rain = 0.85
-                wetness = Math.max(wetness, 0.55)
-                setRoadWetness(wetness)
-              }
-              inform(
+          <section className="menu-grid-section">
+            <span className="field-label">Operations &amp; Agent</span>
+            <div className="btn-grid">
+              {b(
+                claimableContracts().length
+                  ? 'Field Dossier (' + claimableContracts().length + ' Ready)'
+                  : 'Field Dossier',
+                () => {
+                  dossierTab = claimableContracts().length ? 'contracts' : 'story'
+                  show('dossier')
+                },
+                false,
+                'primary',
+              )}
+              {b('Agent Wardrobe (' + (app.gender === 'female' ? 'Female' : 'Male') + ')', () => {
+                wardrobeYaw = 0
+                wardrobeReturn = ''
+                show('wardrobe')
+              })}
+              {b('Case Files', () => show('cases'))}
+              {b('Multiplayer Hub', () => show('multi'))}
+              {b('Nearest Restaurant', routeToNearestFood, !!inside)}
+              {b('Aerial Drone View', () => {
+                drone = !drone
+                show()
+              }, !!inside)}
+            </div>
+            <div className="note-meta-bar" style={{ marginTop: 8 }}>
+              Attire: {outfitName} · Eyewear: {AGENT_GLASSES.find((g) => g.id === app.glasses)?.name}
+            </div>
+          </section>
+          <section className="menu-grid-section">
+            <span className="field-label">Environment &amp; Preferences</span>
+            <div className="btn-grid">
+              {b(
                 'Weather: ' +
                   (weatherMode === 'auto'
-                    ? 'Auto Kolkata Monsoon Cycle'
+                    ? 'Auto Monsoon'
                     : weatherMode === 'clear'
-                      ? 'Clear & Dry Streets'
-                      : 'Monsoon Shower (Wet Roads)'),
-              )
-              draw()
-            },
-          )}
-          {b(
-            'Graphics: ' +
-              (getGraphicsQuality() === 'ultra'
-                ? 'Ultra (HDRI+Reflect+VolFog)'
-                : getGraphicsQuality() === 'balanced'
-                  ? 'Balanced (VolFog+Grade)'
-                  : 'Fast'),
-            () => {
-              const cur = getGraphicsQuality()
-              const next = cur === 'ultra' ? 'balanced' : cur === 'balanced' ? 'fast' : 'ultra'
-              setGraphicsQuality(next)
-              renderer.shadowMap.enabled = next !== 'fast'
-              inform('Graphics preset: ' + next.toUpperCase())
-              draw()
-            },
-          )}
-          {b(
-            'Camera: ' +
-              (camMode === 'balanced'
-                ? 'Standard'
-                : camMode === 'wide'
-                  ? 'Wide'
-                  : 'First-Person'),
-            () => {
-              camMode =
-                camMode === 'balanced'
-                  ? 'wide'
-                  : camMode === 'wide'
-                    ? 'first'
-                    : 'balanced'
-              first = camMode === 'first'
-              camReady = false
-              show()
-            },
-          )}
-          {b('+ Phase', () => (phase = (phase + 0.2) % 1))}
-          {b('Multi', () => show('multi'))}
-          <p>
-            WASD/arrows · Shift sprint/turbo · Drag look · V camera · Space
-            jump/brake · E interact · M map · B bag · J dossier · Esc close
+                      ? 'Clear & Dry'
+                      : 'Monsoon Rain'),
+                () => {
+                  weatherMode =
+                    weatherMode === 'auto'
+                      ? 'rain'
+                      : weatherMode === 'rain'
+                        ? 'clear'
+                        : 'auto'
+                  if (weatherMode === 'clear') {
+                    rain = 0
+                    wetness = 0
+                    setRoadWetness(0)
+                  } else if (weatherMode === 'rain') {
+                    rain = 0.85
+                    wetness = Math.max(wetness, 0.55)
+                    setRoadWetness(wetness)
+                  }
+                  inform(
+                    'Weather: ' +
+                      (weatherMode === 'auto'
+                        ? 'Auto Kolkata Monsoon Cycle'
+                        : weatherMode === 'clear'
+                          ? 'Clear & Dry Streets'
+                          : 'Monsoon Rain Shower'),
+                  )
+                  draw()
+                },
+              )}
+              {b(
+                'Graphics: ' +
+                  (getGraphicsQuality() === 'ultra'
+                    ? 'Ultra'
+                    : getGraphicsQuality() === 'balanced'
+                      ? 'Balanced'
+                      : 'Fast'),
+                () => {
+                  const cur = getGraphicsQuality()
+                  const next = cur === 'ultra' ? 'balanced' : cur === 'balanced' ? 'fast' : 'ultra'
+                  setGraphicsQuality(next)
+                  renderer.shadowMap.enabled = next !== 'fast'
+                  inform('Graphics quality: ' + next.charAt(0).toUpperCase() + next.slice(1))
+                  draw()
+                },
+              )}
+              {b(
+                'Camera: ' +
+                  (camMode === 'balanced'
+                    ? 'Standard'
+                    : camMode === 'wide'
+                      ? 'Wide'
+                      : 'First-Person'),
+                () => {
+                  camMode =
+                    camMode === 'balanced'
+                      ? 'wide'
+                      : camMode === 'wide'
+                        ? 'first'
+                        : 'balanced'
+                  first = camMode === 'first'
+                  camReady = false
+                  show()
+                },
+              )}
+              {b('Advance Time of Day', () => (phase = (phase + 0.2) % 1))}
+              {b('School Mode: ' + (save.school ? 'On' : 'Off'), () => {
+                save.school = !save.school
+                persist()
+              })}
+              {b('Audio: ' + (music ? 'On' : 'Off'), mute)}
+            </div>
+          </section>
+          <p className="controls-note">
+            WASD / Arrows move · Shift sprint / turbo · Drag camera · V view · Space jump / brake · E interact · M map · B lab · J dossier · Esc close
           </p>
         </>
       )
+    }
   }
 }
 function rank() {
@@ -3777,43 +4199,81 @@ function draw() {
   }
   root.render(
     <>
-      {modal !== 'intro' && modal !== 'login' && (
+      {modal !== 'intro' && modal !== 'login' && modal !== 'wardrobe' && (
         <header>
-          <div className="hud-stats">
-            <strong>◆ {save.pts}</strong>　▣ {save.bag.length}/{save.cap}　
+          <div className="hud-stats" aria-label="Agent status">
+            <span className="stat-item stat-pts" title="Field points">
+              {uiIcon('points')}
+              <strong>{save.pts}</strong>
+              <span className="stat-unit">pts</span>
+            </span>
+            <span className="stat-sep" aria-hidden="true" />
+            <span className="stat-item" title="Sealed samples">
+              {uiIcon('bag')}
+              <span>
+                {save.bag.length}/{save.cap}
+              </span>
+            </span>
+            <span className="stat-sep" aria-hidden="true" />
             <span
               className={
-                'hp-chip' +
+                'stat-item hp-chip' +
                 (save.hp < 25 ? ' hp-low' : save.hp < 55 ? ' hp-mid' : '')
               }
+              title="Operative energy"
             >
-              ♥ {save.hp}
-            </span>{' '}
-            {heat > 0 ? (
-              <span className="wanted-stars">
-                {'★'.repeat(Math.max(1, wantedStars))}
-              </span>
-            ) : (
-              ''
+              {uiIcon('energy')}
+              <span>{save.hp}</span>
+            </span>
+            {heat > 0 && (
+              <>
+                <span className="stat-sep" aria-hidden="true" />
+                <span className="stat-item wanted-stars" title="Police alert level">
+                  {'★'.repeat(Math.max(1, wantedStars))}
+                </span>
+              </>
             )}
           </div>
-          <nav>
-            {b('Map', () => map(), !!inside)}
-            {b('Hint', () => show(save.op ? 'op' : 'brief'))}
-            {b('Bag & Lab', () => show('bag'))}
-            {b('•••', () => show('more'))}
+          <nav aria-label="Primary actions">
+            <button type="button" disabled={!!inside} onClick={() => map()}>
+              {uiIcon('map')}
+              <span>Map</span>
+            </button>
+            <button type="button" onClick={() => show(save.op ? 'op' : 'brief')}>
+              {uiIcon('brief')}
+              <span>Briefing</span>
+            </button>
+            <button type="button" onClick={() => show('bag')}>
+              {uiIcon('bag')}
+              <span>Bag &amp; Lab</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                wardrobeYaw = 0
+                wardrobeReturn = ''
+                show('wardrobe')
+              }}
+            >
+              {uiIcon('agent')}
+              <span>Agent</span>
+            </button>
+            <button type="button" onClick={() => show('more')}>
+              {uiIcon('menu')}
+              <span>Menu</span>
+            </button>
           </nav>
         </header>
       )}
       {lobby.incomingInvite && (
         <div className="invite-toast">
-          <small>◈ SQUAD INVITE · E2EE</small>
+          <small>Squad Invite · End-to-End Encrypted</small>
           <div>
-            <strong>{lobby.incomingInvite.from.callsign}</strong> (LVL{' '}
+            <strong>{lobby.incomingInvite.from.callsign}</strong> (Level{' '}
             {lobby.incomingInvite.from.level}) invited you to squad{' '}
             <b>{lobby.incomingInvite.squadCode}</b>
           </div>
-          <div>
+          <div className="btn-row" style={{ marginTop: 8 }}>
             {b('Accept', () => {
               autoSyncHostCase = true
               acceptIncomingInvite()
@@ -3843,19 +4303,19 @@ function draw() {
               <div className="wanted-head">
                 <span className="wanted-badge">
                   {dispatching
-                    ? '📡 POLICE DISPATCHING · ★'
+                    ? 'Police Dispatch · Level 1'
                     : bp > 0.08
-                      ? '🚨 PULLING OVER! HIT GAS!'
-                      : '🚨 KOLKATA POLICE · ' + '★'.repeat(Math.max(1, wantedStars))}
+                      ? 'Police Closing In — Accelerate'
+                      : 'Kolkata Police · ' + '★'.repeat(Math.max(1, wantedStars))}
                 </span>
                 <span className="wanted-meta">
                   {dispatching
-                    ? 'HEAD START ' + Math.ceil(policeDelay) + 's — DRIVE!'
+                    ? 'Head start ' + Math.ceil(policeDelay) + 's'
                     : escaping
-                      ? 'ESCAPING · ' + Math.ceil(heat) + 's'
+                      ? 'Evading · ' + Math.ceil(heat) + 's'
                       : Number.isFinite(pd)
-                        ? 'PURSUIT ' + Math.round(pd) + 'm · ' + Math.ceil(heat) + 's'
-                        : 'SEARCHING · ' + Math.ceil(heat) + 's'}
+                        ? 'Pursuit ' + Math.round(pd) + ' m · ' + Math.ceil(heat) + 's'
+                        : 'Searching · ' + Math.ceil(heat) + 's'}
                 </span>
               </div>
               <div className="wanted-track">
@@ -3882,14 +4342,14 @@ function draw() {
           <span className="sig-label">
             {activeSignal.color === 'red'
               ? ride
-                ? 'RED · STOP!'
-                : 'RED SIGNAL'
+                ? 'Red · Stop'
+                : 'Red Signal'
               : activeSignal.color === 'amber'
-                ? 'AMBER · SLOW'
-                : 'GREEN · GO'}
+                ? 'Amber · Slow'
+                : 'Green · Go'}
           </span>
           <span className="sig-meta">
-            {Math.ceil(activeSignal.rem)}s · {Math.max(1, Math.round(activeSignal.distToI - 5.5))}m
+            {Math.ceil(activeSignal.rem)}s · {Math.max(1, Math.round(activeSignal.distToI - 5.5))} m
           </span>
         </div>
       )}
@@ -3905,33 +4365,44 @@ function draw() {
       {!modal && !job && (
         <>
           <aside>
-            <small>
-              {actFor(save.index).code} · FILE{' '}
-              {String(save.index + 1).padStart(2, '0')} / CLASS {current()[0]}
-            </small>
-            <br />
-            {goal}
-            {target && !inside && (
-              <span>
-                　
-                <i
-                  style={{
-                    display: 'inline-block',
-                    transform: 'rotate(' + heading + 'rad)',
-                  }}
-                >
-                  ↑
-                </i>{' '}
-                {Math.round(dist(target.x, target.z + 9))}m
-              </span>
-            )}
+            <div className="aside-kicker">
+              {actFor(save.index).code} · File{' '}
+              {String(save.index + 1).padStart(2, '0')} · Class {current()[0]}
+            </div>
+            <div className="aside-goal">
+              <span>{goal}</span>
+              {target && !inside && (
+                <span className="aside-dist">
+                  <i
+                    style={{
+                      display: 'inline-block',
+                      transform: 'rotate(' + heading + 'rad)',
+                    }}
+                  >
+                    ↑
+                  </i>{' '}
+                  {Math.round(dist(target.x, target.z + 9))} m
+                </span>
+              )}
+            </div>
             <div className="district">
-              {inside ? inside.name + ' / F' + level : district(pos.x, pos.z)} ·{' '}
-              {('0' + Math.floor((phase * 24 + 6) % 24)).slice(-2)}:
-              {('0' + Math.floor((phase * 1440) % 60)).slice(-2)}
+              <span>{inside ? inside.name + ' · Floor ' + level : district(pos.x, pos.z)}</span>
+              <span className="dot-sep">·</span>
+              <span className="tab-num">
+                {('0' + Math.floor((phase * 24 + 6) % 24)).slice(-2)}:
+                {('0' + Math.floor((phase * 1440) % 60)).slice(-2)}
+              </span>
               {!inside && (
                 <>
-                  {' '}· {rain > 0.15 ? '🌧 Rain' : wetness > 0.1 ? '💧 Wet' : '☀ Dry'}
+                  <span className="dot-sep">·</span>
+                  <span className="weather-chip">
+                    {rain > 0.15
+                      ? uiIcon('rain')
+                      : wetness > 0.1
+                        ? uiIcon('wet')
+                        : uiIcon('sun')}
+                    {rain > 0.15 ? 'Rain' : wetness > 0.1 ? 'Wet' : 'Dry'}
+                  </span>
                 </>
               )}
             </div>
@@ -3945,20 +4416,32 @@ function draw() {
             )}
             {save.hp < 40 && !inside && !drone && (
               <div>
-                {b('🍽 Low Energy • Nearest Food', routeToNearestFood, false, 'mini-pill food-pill')}
+                <button
+                  type="button"
+                  className="mini-pill food-pill"
+                  onClick={routeToNearestFood}
+                >
+                  {uiIcon('food')}
+                  <span>Low Energy · Nearest Restaurant</span>
+                </button>
               </div>
             )}
             {claimableContracts().length > 0 && (
               <div>
-                {b(
-                  '★ ' + claimableContracts().length + ' contract ready',
-                  () => {
+                <button
+                  type="button"
+                  className="mini-pill"
+                  onClick={() => {
                     dossierTab = 'contracts'
                     show('dossier')
-                  },
-                  false,
-                  'mini-pill',
-                )}
+                  }}
+                >
+                  {uiIcon('star')}
+                  <span>
+                    {claimableContracts().length}{' '}
+                    {claimableContracts().length === 1 ? 'Contract Ready' : 'Contracts Ready'}
+                  </span>
+                </button>
               </div>
             )}
             {duo.room && (() => {
@@ -4075,10 +4558,11 @@ function draw() {
                 </button>
                 <small className="mph">
                   <span className="ride-brand">
-                    {ride.userData.type === 'Bike' ? '🏍 ' : '🚕 '}
+                    {uiIcon('car')}
                     {ride.userData.brand || ride.userData.type}
-                  </span>{' '}
-                  · {Math.floor(Math.abs(speed) * 3.6)} KM/H
+                  </span>
+                  <span className="dot-sep">·</span>
+                  <span className="tab-num">{Math.floor(Math.abs(speed) * 3.6)} km/h</span>
                 </small>
               </>
             ) : null}
@@ -4087,7 +4571,15 @@ function draw() {
         </>
       )}
       {modal && (
-        <main className={modal === 'intro' ? 'start' : ''}>
+        <main
+          className={
+            modal === 'intro'
+              ? 'start'
+              : modal === 'wardrobe'
+                ? 'start wardrobe-dock'
+                : ''
+          }
+        >
           <article
             className={modal}
             onInput={() => queueMicrotask(draw)}
@@ -4099,6 +4591,12 @@ function draw() {
                 '×',
                 () => {
                   if (modal === 'failed' && !save.hp) save.hp = 100
+                  if (modal === 'wardrobe') {
+                    const back = wardrobeReturn
+                    wardrobeReturn = ''
+                    show(back)
+                    return
+                  }
                   show()
                 },
                 false,
@@ -4181,7 +4679,15 @@ function leap() {
 }
 onkeydown = (e) => {
   if (modal) {
-    if (e.code === 'Escape' && modal !== 'intro' && !(modal === 'login' && !auth.user)) show()
+    if (e.code === 'Escape' && modal !== 'intro' && !(modal === 'login' && !auth.user)) {
+      if (modal === 'wardrobe') {
+        const back = wardrobeReturn
+        wardrobeReturn = ''
+        show(back)
+      } else {
+        show()
+      }
+    }
     return
   }
   if (job || e.repeat) return
@@ -4560,6 +5066,7 @@ function paused() {
     'dossier',
     'menu',
     'tired',
+    'wardrobe',
   ].includes(modal)
 }
 document.addEventListener('visibilitychange', () => {
@@ -4727,8 +5234,8 @@ function updateAgentTrafficSignal(nowTime: number) {
       persist()
       fanfare('chat')
       emitVfx(pos, 'seal', false, 0.45)
-      pushPopup('🟢 GOOD DRIVER · +5 ◆', 'good', nowTime)
-      inform('🟢 Followed Kolkata traffic signal! +5 pts Good Driver bonus.')
+      pushPopup('Good Driver · +5 pts', 'good', nowTime)
+      inform('Traffic signal observed · +5 pts Good Driver bonus.')
     }
   }
 
@@ -4740,8 +5247,8 @@ function updateAgentTrafficSignal(nowTime: number) {
         lastRedFineAt = nowTime
         waitedAtSignal = ''
         if (save.school) {
-          pushPopup('🚦 RED LIGHT! STOP AT SIGNALS', 'warn', nowTime)
-          inform('🚦 You crossed a RED traffic light! Stop behind the white line until Green.')
+          pushPopup('Red Light · Stop at Signal', 'warn', nowTime)
+          inform('Red light crossed. Stop behind the white line until the signal turns green.')
         } else {
           const fine = Math.min(save.pts, 15)
           if (fine > 0) {
@@ -4753,7 +5260,7 @@ function updateAgentTrafficSignal(nowTime: number) {
           sfx('fine')
           emitVfx(pos, 'fine', false)
           pushPopup(
-            fine > 0 ? '🚦 RED LIGHT CHALLAN · −' + fine + ' ◆' : '🚦 RED LIGHT VIOLATION!',
+            fine > 0 ? 'Red Light Challan · −' + fine + ' pts' : 'Red Light Violation',
             'bad',
             nowTime,
           )
@@ -4766,14 +5273,14 @@ function updateAgentTrafficSignal(nowTime: number) {
               policeDelayMax = 5.5
             }
             inform(
-              '🚨 Repeat Red-Light Jump! Kolkata Traffic Police alerted!' +
-                (fine > 0 ? ' (−' + fine + ' pts)' : ''),
+              'Repeat red-light violation. Kolkata Traffic Police alerted' +
+                (fine > 0 ? ' (−' + fine + ' pts).' : '.'),
             )
           } else {
             inform(
-              '🚦 Red-Light Challan' +
-                (fine > 0 ? ' (−' + fine + ' pts)' : '') +
-                '! Stop on Red until Green for +5 pts Good Driver bonus.',
+              'Red-light challan issued' +
+                (fine > 0 ? ' (−' + fine + ' pts).' : '.') +
+                ' Wait cleanly for green to earn +5 pts.',
             )
           }
         }
@@ -4783,7 +5290,7 @@ function updateAgentTrafficSignal(nowTime: number) {
       ) {
         lastRedFineKey = sigKey
         lastRedFineAt = nowTime
-        pushPopup('🟡 AMBER LIGHT · SLOW DOWN', 'warn', nowTime)
+        pushPopup('Amber Signal · Slow Down', 'warn', nowTime)
       }
     } else if (
       !ride &&
@@ -4792,7 +5299,7 @@ function updateAgentTrafficSignal(nowTime: number) {
     ) {
       lastRedFineKey = sigKey
       lastRedFineAt = nowTime
-      pushPopup('🚦 RED SIGNAL · WATCH FOR TRAFFIC', 'warn', nowTime)
+      pushPopup('Red Signal · Watch Traffic', 'warn', nowTime)
     }
   }
 
@@ -5114,7 +5621,7 @@ function frame(ms) {
   driveSound(ride ? speed : 0)
   room.visible = !!inside
   city.visible = !inside
-  spy.visible = !ride && !first
+  spy.visible = modal === 'wardrobe' ? true : !ride && !first
   if (ride && ride.userData.agent) {
     const isBike = ride.userData.type === 'Bike'
     const riderParent = isBike ? ride.userData.b : ride
@@ -5381,15 +5888,35 @@ function frame(ms) {
         target.z + 9,
       )
   }
-  if (intro) {
+  if (modal === 'wardrobe') {
+    // Live Studio 3D Agent Preview Camera: frames the operative cleanly in the open right 55% of viewport beside the Wardrobe panel!
+    spy.userData.resetPose?.()
     spy.userData.idle?.(now)
+    const targetRot = 0.24 + wardrobeYaw
+    const dRot = Math.atan2(
+      Math.sin(targetRot - spy.rotation.y),
+      Math.cos(targetRot - spy.rotation.y),
+    )
+    spy.rotation.y += dRot * Math.min(1, dt * 10)
     camReady = false
     if (cam.far !== 1200) {
       cam.far = 1200
       cam.updateProjectionMatrix()
     }
-    cam.position.set(1.75 + Math.sin(now * 0.15) * 0.12, 1.52, 14.4)
-    cam.lookAt(-1.8, 1.72, 11.7)
+    const camZ = inside ? Math.min(4.6, pos.z + 2.65) : pos.z + 2.85
+    const camX = inside ? Math.max(-4.4, Math.min(4.4, pos.x - 0.58)) : pos.x - 0.62
+    cam.position.set(camX, pos.y + 1.32, camZ)
+    cam.lookAt(pos.x - 0.62, pos.y + 1.06, pos.z)
+  } else if (intro) {
+    spy.userData.idle?.(now)
+    spy.rotation.y = 0.28 + Math.sin(now * 0.45) * 0.08
+    camReady = false
+    if (cam.far !== 1200) {
+      cam.far = 1200
+      cam.updateProjectionMatrix()
+    }
+    cam.position.set(pos.x - 0.85 + Math.sin(now * 0.15) * 0.08, pos.y + 1.4, pos.z + 3.15)
+    cam.lookAt(pos.x - 0.72, pos.y + 1.15, pos.z)
   } else if (drone) {
     camReady = false
     cam.position.set(0, Math.max(665, 665 / cam.aspect), 0.1)
@@ -5503,7 +6030,13 @@ function frame(ms) {
     }
   }
   animatePeer(inside?.symbol || '', level, now, cam)
-  if (!modal || modal !== previous || ms - rendered > 1500) {
+  if (
+    !modal ||
+    modal === 'wardrobe' ||
+    modal === 'intro' ||
+    modal !== previous ||
+    ms - rendered > 1500
+  ) {
     renderWithStack(renderer, scene, drone ? overhead() : cam, {
       time: now,
       phase,
