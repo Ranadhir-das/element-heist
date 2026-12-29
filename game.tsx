@@ -26,8 +26,27 @@ import {
   bustProgress,
 } from './city'
 import { profile } from './exhibits'
-import { overhead, vessel, animateEnvironment, themeVault } from './world'
-import { emitVfx, stepVfx, popups, pushPopup, prunePopups } from './vfx'
+import {
+  overhead,
+  vessel,
+  animateEnvironment,
+  themeVault,
+  sunDirection,
+  activeVaultAccent,
+} from './world'
+import {
+  emitVfx,
+  stepVfx,
+  updateAmbientParticles,
+  popups,
+  pushPopup,
+  prunePopups,
+} from './vfx'
+import {
+  renderWithStack,
+  getGraphicsQuality,
+  setGraphicsQuality,
+} from './graphics'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { cases, shops } from './cases'
@@ -478,6 +497,9 @@ let modal = 'intro',
   bikePitch = 0,
   bikeBraking = false,
   bikeBoosting = false,
+  camShake = 0,
+  sprintBlend = 0,
+  wasAirborne = false,
   ride,
   job,
   fx = '',
@@ -1033,6 +1055,7 @@ function solve(r) {
 }
 function blast() {
   fx = 'blast'
+  camShake = 0.42
   save.pts = Math.max(0, save.pts - 25)
   save.streak = 0
   save.hp = Math.max(0, save.hp - 25)
@@ -3620,6 +3643,22 @@ function panel() {
           )}
           {b('🍽 Nearest Restaurant', routeToNearestFood, !!inside)}
           {b(
+            'Graphics: ' +
+              (getGraphicsQuality() === 'ultra'
+                ? 'Ultra (HDRI+Reflect+VolFog)'
+                : getGraphicsQuality() === 'balanced'
+                  ? 'Balanced (VolFog+Grade)'
+                  : 'Fast'),
+            () => {
+              const cur = getGraphicsQuality()
+              const next = cur === 'ultra' ? 'balanced' : cur === 'balanced' ? 'fast' : 'ultra'
+              setGraphicsQuality(next)
+              renderer.shadowMap.enabled = next !== 'fast'
+              inform('Graphics preset: ' + next.toUpperCase())
+              draw()
+            },
+          )}
+          {b(
             'Camera: ' +
               (camMode === 'balanced'
                 ? 'Standard'
@@ -4322,6 +4361,7 @@ function move(dt) {
     Math.hypot(pos.x - beforeX, pos.z - beforeZ) / Math.max(0.001, dt)
   if (ride && !movedX && !movedZ && Math.abs(speed) > 4) {
     speed *= -0.22
+    camShake = Math.max(camShake, 0.24)
     sfx('spark')
     emitVfx(
       {
@@ -4342,7 +4382,15 @@ function move(dt) {
   }
   vy -= dt * 13
   jump = Math.max(0, jump + vy * dt)
-  if (!jump) vy = 0
+  if (!jump) {
+    if (wasAirborne) {
+      wasAirborne = false
+      emitVfx(pos, 'dust', !!inside)
+    }
+    vy = 0
+  } else {
+    wasAirborne = true
+  }
   pos.y =
     jump +
     (!inside &&
@@ -4350,18 +4398,28 @@ function move(dt) {
     Math.abs(pos.z - Math.round(pos.z / 36) * 36) < 12.5
       ? 0.17
       : 0)
-  if (groundSpeed > 0.15) {
-    walk += dt * groundSpeed * 1.9
-    spy.userData.walk(Math.sin(walk) * Math.min(0.77, groundSpeed * 0.21))
+  sprintBlend += ((sprinting ? 1 : 0) - sprintBlend) * Math.min(1, dt * 10)
+  if (jump > 0.08 && !ride) {
+    spy.userData.jumpPose?.(vy)
+  } else if (groundSpeed > 0.15) {
+    walk += dt * groundSpeed * (1.85 + sprintBlend * 0.25)
+    spy.userData.walk(
+      Math.sin(walk) * Math.min(0.84, groundSpeed * 0.21),
+      sprintBlend,
+    )
+    if (sprinting && !inside && now - lastVfxTick > 0.22) {
+      lastVfxTick = now
+      emitVfx(pos, 'dust', false)
+    }
   } else {
-    spy.userData.walk(0)
+    spy.userData.walk(0, 0)
     spy.userData.idle?.(now)
   }
   if (ride) {
     ride.position.copy(pos)
     ride.userData.wheels.forEach((w) => (w.rotation.x += (speed * dt) / 0.39))
+    const spNorm = Math.min(1.2, Math.abs(speed) / 20)
     if (ride.userData.type === 'Bike') {
-      const spNorm = Math.min(1.2, Math.abs(speed) / 20)
       const smooth = Math.min(1, dt * 8.5)
       // Smooth handlebar steering + speed-scaled corner lean + realistic acceleration squat / brake nose-dive!
       bikeSteer += (steerInput - bikeSteer) * smooth
@@ -4386,6 +4444,17 @@ function move(dt) {
       if (ride.userData.tailGlow) {
         ride.userData.tailGlow.scale.setScalar(bikeBraking ? 1.15 : 0.58)
       }
+    } else {
+      // Subtle car/taxi suspension pitch on launch & braking + body roll in turns!
+      bikeSteer += (steerInput - bikeSteer) * Math.min(1, dt * 7)
+      const carRoll = -bikeSteer * 0.045 * Math.min(1, spNorm * 1.4)
+      const carPitch = bikeBraking && Math.abs(speed) > 2
+        ? 0.036
+        : z > 0.2
+          ? -0.024 * Math.min(1, 0.3 + spNorm)
+          : 0
+      ride.userData.b.rotation.z += (carRoll - ride.userData.b.rotation.z) * Math.min(1, dt * 7)
+      ride.userData.b.rotation.x += (carPitch - ride.userData.b.rotation.x) * Math.min(1, dt * 7)
     }
   }
 }
@@ -4763,7 +4832,9 @@ function frame(ms) {
   phase = (phase + elapsed / 3600) % 1
   light(phase, drone, inside, pos)
   animateEnvironment(now, !!inside)
+  updateAmbientParticles(now, pos, phase, !!inside, activeVaultAccent)
   stepVfx(dt, !!inside)
+  if (camShake > 0) camShake = Math.max(0, camShake - dt * 1.65)
   if (prunePopups(now) && !modal) draw()
   if (!inside) animateWater(now, phase)
   driveSound(ride ? speed : 0)
@@ -4831,6 +4902,7 @@ function frame(ms) {
           persist()
         }
         drainEnergy(10)
+        camShake = Math.max(camShake, 0.34)
         sfx('fine')
         emitVfx(pos, 'fine', false)
         pushPopup(
@@ -5060,13 +5132,34 @@ function frame(ms) {
       camSmoothLook.lerp(goalLook, followRate)
     }
     cam.position.copy(camSmoothPos)
+    if (!ride && sprintBlend > 0.05) {
+      cam.position.y += Math.sin(walk * 2) * 0.028 * sprintBlend
+    }
     if (camDist < 0.85) spy.visible = false
-    if (fx === 'blast') cam.position.x += Math.sin(now * 99) * 0.29
+    const totalShake = fx === 'blast' ? 0.29 : camShake
+    if (totalShake > 0.005) {
+      cam.position.x += Math.sin(now * 87) * totalShake * 0.6
+      cam.position.y += Math.cos(now * 103) * totalShake * 0.35
+    }
     cam.lookAt(camSmoothLook)
+    if (ride && ride.userData.type === 'Bike' && Math.abs(bikeLean) > 0.01) {
+      // Subtle dynamic motorcycle corner banking roll in the camera!
+      cam.rotation.z -= bikeLean * 0.14
+    }
   }
   animatePeer(inside?.symbol || '', level, now, cam)
   if (!modal || modal !== previous || ms - rendered > 1500) {
-    renderer.render(scene, drone ? overhead() : cam)
+    renderWithStack(renderer, scene, drone ? overhead() : cam, {
+      time: now,
+      phase,
+      inside: !!inside,
+      drone,
+      heat: policeDelay > 0 ? 0 : heat,
+      sunDir: sunDirection,
+      playerPos: pos,
+      fx,
+      vaultAccentHex: activeVaultAccent,
+    })
     broadcastFrame(ms)
     rendered = ms
   }

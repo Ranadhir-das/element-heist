@@ -10,6 +10,7 @@ import {
   renderer,
 } from './world'
 import { glow, waterTex, waterBump } from './scenery'
+import { setGraphicsQuality, getGraphicsQuality, resizePostPipeline } from './graphics'
 
 function buildPoliceUnit(isBike: boolean) {
   const unit = car(city, isBike ? 'Bike' : 'Car', isBike ? 'PoliceBike' : 'PoliceCar')
@@ -257,8 +258,9 @@ const waterMat = new T.MeshStandardMaterial({
   map: waterTex,
   bumpMap: waterBump,
   bumpScale: 0.14,
-  roughness: 0.16,
-  metalness: 0.48,
+  roughness: 0.1,
+  metalness: 0.62,
+  envMapIntensity: 1.55,
 })
 const water = new T.Mesh(new T.RingGeometry(248, 1050, 128), waterMat)
 water.position.y = -1.8
@@ -279,15 +281,21 @@ let tier = 0,
 export function adapt(t, active) {
   if (!active || tier >= 2) return
   sampled++
-  if (t > 0.056) slow++
-  if (sampled > 32) {
-    if (slow > 14) {
+  if (t > 0.072) slow++
+  if (sampled > 40) {
+    if (slow > 22) {
       tier++
-      if (tier === 2) renderer.shadowMap.enabled = false
+      if (tier === 1 && getGraphicsQuality() === 'ultra') {
+        setGraphicsQuality('balanced')
+      } else if (tier === 2) {
+        setGraphicsQuality('fast')
+        renderer.shadowMap.enabled = false
+      }
       renderer.setPixelRatio(
         Math.min(renderer.getPixelRatio(), tier === 1 ? 1.0 : 0.78),
       )
       renderer.setSize(innerWidth, innerHeight)
+      resizePostPipeline(renderer)
     }
     sampled = slow = 0
   }

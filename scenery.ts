@@ -17,6 +17,48 @@ function tile(painter, size = 512, repeat = true, colorSpace = true) {
   return tex
 }
 
+// Fast Sobel height-to-tangent-space NormalMap synthesizer (true PBR micro-surface lighting!)
+function normalFromCanvas(heightTex: T.CanvasTexture, strength = 2.2) {
+  const src = heightTex.image as HTMLCanvasElement
+  const n = src.width
+  const sCtx = src.getContext('2d')!
+  const sData = sCtx.getImageData(0, 0, n, n).data
+  const out = document.createElement('canvas')
+  out.width = out.height = n
+  const oCtx = out.getContext('2d')!
+  const oImg = oCtx.createImageData(n, n)
+  const d = oImg.data
+  const hAt = (x: number, y: number) =>
+    sData[(((y + n) % n) * n + ((x + n) % n)) * 4] / 255
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const tl = hAt(x - 1, y - 1),
+        t = hAt(x, y - 1),
+        tr = hAt(x + 1, y - 1)
+      const l = hAt(x - 1, y),
+        r = hAt(x + 1, y)
+      const bl = hAt(x - 1, y + 1),
+        b = hAt(x, y + 1),
+        br = hAt(x + 1, y + 1)
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength
+      const inv = 1 / Math.hypot(dx, dy, 1)
+      const idx = (y * n + x) * 4
+      d[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255)
+      d[idx + 1] = Math.round((dy * inv * 0.5 + 0.5) * 255)
+      d[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255)
+      d[idx + 3] = 255
+    }
+  }
+  oCtx.putImageData(oImg, 0, 0)
+  const tex = new T.CanvasTexture(out)
+  tex.wrapS = heightTex.wrapS
+  tex.wrapT = heightTex.wrapT
+  tex.repeat.copy(heightTex.repeat)
+  tex.anisotropy = 4
+  return tex
+}
+
 function noise(c, n, k, density = 0.35) {
   const img = c.getImageData(0, 0, n, n)
   const d = img.data
@@ -77,6 +119,39 @@ export const roadBump = tile(
   false,
 )
 roadBump.repeat.set(82, 82)
+export const roadNormal = normalFromCanvas(roadBump, 1.8)
+
+// Wet-after-rain Kolkata asphalt PBR roughness map (damp wheel tracks & sheen patches vs matte dry stone!)
+export const roadRoughness = tile(
+  (c, n) => {
+    c.fillStyle = '#cfcfcf'
+    c.fillRect(0, 0, n, n)
+    for (let y of [48, 88, 168, 208]) {
+      const g = c.createLinearGradient(0, y - 20, 0, y + 20)
+      g.addColorStop(0, 'rgba(205,205,205,0)')
+      g.addColorStop(0.5, 'rgba(58,58,58,0.85)')
+      g.addColorStop(1, 'rgba(205,205,205,0)')
+      c.fillStyle = g
+      c.fillRect(0, y - 20, n, 40)
+    }
+    for (let i = 0; i < 10; i++) {
+      const px = rand() * n,
+        py = rand() * n,
+        pr = 18 + rand() * 34
+      const g = c.createRadialGradient(px, py, 2, px, py, pr)
+      g.addColorStop(0, 'rgba(32,32,32,0.88)')
+      g.addColorStop(0.65, 'rgba(72,72,72,0.45)')
+      g.addColorStop(1, 'rgba(205,205,205,0)')
+      c.fillStyle = g
+      c.fillRect(px - pr, py - pr, pr * 2, pr * 2)
+    }
+    noise(c, n, 0.08, 0.3)
+  },
+  256,
+  true,
+  false,
+)
+roadRoughness.repeat.set(82, 82)
 
 // Refined warm Kolkata sandstone promenade flagstones + subtle bump map
 export const paving = tile((c, n) => {
@@ -115,6 +190,23 @@ export const pavingBump = tile(
   false,
 )
 pavingBump.repeat.set(3, 3)
+export const pavingNormal = normalFromCanvas(pavingBump, 2.1)
+export const pavingRoughness = tile(
+  (c, n) => {
+    c.fillStyle = '#e8e8e8'
+    c.fillRect(0, 0, n, n)
+    for (let y = 0; y < 8; y++)
+      for (let x = -1; x < 5; x++) {
+        c.fillStyle = (x + y) % 2 ? '#a6a6a6' : '#b8b8b8'
+        c.fillRect(x * 128 + (y % 2) * 64 + 3, y * 64 + 3, 122, 58)
+      }
+    noise(c, n, 0.06, 0.2)
+  },
+  256,
+  true,
+  false,
+)
+pavingRoughness.repeat.set(3, 3)
 
 // Lush park grass lawn texture for Kolkata Maidan pocket parks
 export const grassTex = tile((c, n) => {
@@ -229,6 +321,46 @@ export const vaultWallBump = tile(
   false,
 )
 vaultWallBump.repeat.set(2, 1)
+export const vaultWallNormal = normalFromCanvas(vaultWallBump, 2.4)
+export const vaultWallRoughness = tile(
+  (c, n) => {
+    c.fillStyle = '#4c4c4c'
+    c.fillRect(0, 0, n, n)
+    const panelW = n / 4
+    for (let col = 0; col < 4; col++) {
+      const x = col * panelW
+      c.fillStyle = '#d4d4d4'
+      c.fillRect(x, 0, 5, n)
+      c.fillStyle = '#363636'
+      c.fillRect(x + 7, n * 0.76, panelW - 14, n * 0.2)
+      c.fillStyle = '#626262'
+      c.fillRect(x + 9, 12, panelW - 18, 36)
+    }
+    noise(c, n, 0.05, 0.18)
+  },
+  256,
+  true,
+  false,
+)
+vaultWallRoughness.repeat.set(2, 1)
+export const vaultWallMetalness = tile(
+  (c, n) => {
+    c.fillStyle = '#a8a8a8'
+    c.fillRect(0, 0, n, n)
+    const panelW = n / 4
+    for (let col = 0; col < 4; col++) {
+      const x = col * panelW
+      c.fillStyle = '#242424'
+      c.fillRect(x, 0, 5, n)
+      c.fillStyle = '#d8d8d8'
+      c.fillRect(x + 7, n * 0.76, panelW - 14, n * 0.2)
+    }
+  },
+  256,
+  true,
+  false,
+)
+vaultWallMetalness.repeat.set(2, 1)
 
 // Industrial hazard warning stripes around the Element Storage Bay floor & alcove
 export const hazardTex = tile((c, n) => {
@@ -302,6 +434,23 @@ export const labFloor = tile((c, n) => {
   noise(c, n, 0.025, 0.12)
 }, 256)
 labFloor.repeat.set(4, 4)
+export const labFloorRoughness = tile(
+  (c, n) => {
+    c.fillStyle = '#c8c8c8'
+    c.fillRect(0, 0, n, n)
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 8; x++) {
+        c.fillStyle = (x + y) % 2 ? '#262626' : '#323232'
+        c.fillRect(x * 64 + 2, y * 64 + 2, 60, 60)
+      }
+    noise(c, n, 0.03, 0.15)
+  },
+  256,
+  true,
+  false,
+)
+labFloorRoughness.repeat.set(4, 4)
+export const labFloorNormal = normalFromCanvas(labFloorRoughness, 1.6)
 
 // Animated shimmering Hooghly River water texture + bump map
 export const waterTex = tile((c, n) => {
@@ -744,6 +893,9 @@ export function glow(p, x, y, z, size, color) {
 const windows = new Map()
 const emissiveWindows = new Map()
 const facadeBumps = new Map()
+const facadeNormals = new Map()
+const facadeRoughnesses = new Map()
+const facadeMetalnesses = new Map()
 
 function glass(i, style) {
   const key = style + '-' + (i % 5)
@@ -917,9 +1069,50 @@ function glass(i, style) {
     false,
   )
 
+  const roughMap = tile(
+    (c, n) => {
+      c.fillStyle = style === 'heritage' ? '#dcdcdc' : style === 'industrial' ? '#c8c8c8' : '#a8a8a8'
+      c.fillRect(0, 0, n, n)
+      for (let row = 0; row < 8; row++)
+        for (let col = 0; col < 6; col++) {
+          let w = n / 6,
+            h = n / 8,
+            x = w * col,
+            y = h * row
+          // Glossy glass panes catch HDRI sky reflections while stone/concrete stays matte!
+          c.fillStyle = style === 'glass' ? '#161616' : style === 'industrial' ? '#2c2c2c' : '#4a4a4a'
+          c.fillRect(x + 4, y + 6, w - 8, h - 14)
+        }
+    },
+    256,
+    true,
+    false,
+  )
+  const metalMap = tile(
+    (c, n) => {
+      c.fillStyle = style === 'heritage' ? '#141414' : style === 'industrial' ? '#6a6a6a' : '#787878'
+      c.fillRect(0, 0, n, n)
+      for (let row = 0; row < 8; row++)
+        for (let col = 0; col < 6; col++) {
+          let w = n / 6,
+            h = n / 8,
+            x = w * col,
+            y = h * row
+          c.fillStyle = style === 'glass' ? '#c4c4c4' : style === 'industrial' ? '#8c8c8c' : '#262626'
+          c.fillRect(x + 4, y + 6, w - 8, h - 14)
+        }
+    },
+    256,
+    true,
+    false,
+  )
+
   windows.set(key, diffuse)
   emissiveWindows.set(key, emis)
   facadeBumps.set(key, bump)
+  facadeNormals.set(key, normalFromCanvas(bump, style === 'heritage' ? 2.4 : 1.7))
+  facadeRoughnesses.set(key, roughMap)
+  facadeMetalnesses.set(key, metalMap)
   return diffuse
 }
 
@@ -947,16 +1140,24 @@ export function facade(p, i, n, heritage, near, styleOverride = '') {
   if (!mat) {
     const tex = glass(i, texStyle)
     const emis = emissiveWindows.get(matKey)
-    const bump = facadeBumps.get(matKey)
+    const norm = facadeNormals.get(matKey)
+    const rough = facadeRoughnesses.get(matKey)
+    const metal = facadeMetalnesses.get(matKey)
     mat = new T.MeshStandardMaterial({
       map: tex,
-      bumpMap: bump,
-      bumpScale: texStyle === 'heritage' ? 0.16 : 0.1,
-      roughness: texStyle === 'heritage' ? 0.8 : texStyle === 'industrial' ? 0.55 : 0.22,
-      metalness: texStyle === 'heritage' ? 0.05 : texStyle === 'industrial' ? 0.32 : 0.52,
+      normalMap: norm,
+      normalScale: new T.Vector2(
+        texStyle === 'heritage' ? 0.95 : 0.72,
+        texStyle === 'heritage' ? 0.95 : 0.72,
+      ),
+      roughnessMap: rough,
+      roughness: 1.0,
+      metalnessMap: metal,
+      metalness: texStyle === 'heritage' ? 0.25 : 0.88,
+      envMapIntensity: texStyle === 'glass' ? 1.45 : texStyle === 'industrial' ? 0.95 : 0.65,
       emissive: 0xffffff,
       emissiveMap: emis,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.55,
     })
     facadeMats.set(matKey, mat)
   }

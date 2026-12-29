@@ -2,12 +2,21 @@ import { extra } from './exhibits'
 import {
   road,
   roadBump,
+  roadNormal,
+  roadRoughness,
   paving,
   pavingBump,
+  pavingNormal,
+  pavingRoughness,
   grassTex,
   labFloor,
+  labFloorNormal,
+  labFloorRoughness,
   vaultWallTex,
   vaultWallBump,
+  vaultWallNormal,
+  vaultWallRoughness,
+  vaultWallMetalness,
   hazardTex,
   telemetryTex,
   barkTex,
@@ -25,6 +34,13 @@ import {
   facade,
   glowPhase,
 } from './scenery'
+import {
+  initHDRI,
+  initPlanarReflections,
+  initPostPipeline,
+  resizePostPipeline,
+  getGraphicsQuality,
+} from './graphics'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import db from 'periodic-table/data.json'
@@ -50,61 +66,51 @@ renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFSoftShadowMap
 document.body.prepend(renderer.domElement)
 
-// Deferred lightweight procedural PBR studio/sky environment map (initialized inside init() after splash paints)
-function buildEnvironment() {
-  try {
-    const pmrem = new T.PMREMGenerator(renderer)
-    const envScene = new T.Scene()
-    const envGeo = new T.SphereGeometry(50, 12, 8)
-    const ec = document.createElement('canvas')
-    ec.width = 8
-    ec.height = 32
-    const ectx = ec.getContext('2d')
-    const eg = ectx.createLinearGradient(0, 0, 0, 32)
-    eg.addColorStop(0, '#3e8de0')
-    eg.addColorStop(0.45, '#b6e2f8')
-    eg.addColorStop(0.55, '#ffe4b8')
-    eg.addColorStop(1, '#26384a')
-    ectx.fillStyle = eg
-    ectx.fillRect(0, 0, 8, 32)
-    const etex = new T.CanvasTexture(ec)
-    etex.colorSpace = T.SRGBColorSpace
-    envScene.add(
-      new T.Mesh(envGeo, new T.MeshBasicMaterial({ map: etex, side: T.BackSide })),
-    )
-    const envRT = pmrem.fromScene(envScene, 0)
-    scene.environment = envRT.texture
-    ;(scene as any).environmentIntensity = 0.58
-    pmrem.dispose()
-  } catch {}
-}
-
 function resize() {
   cam.aspect = innerWidth / innerHeight
   cam.updateProjectionMatrix()
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
   renderer.setSize(innerWidth, innerHeight)
+  resizePostPipeline(renderer)
 }
 onresize = resize
 resize()
 
-export const sun = new T.DirectionalLight(0xffe4c2, 2.55)
-const rimLight = new T.DirectionalLight(0x6ecbff, 0.65),
-  sky = new T.HemisphereLight(0xf2f8ff, 0x6c7c96, 1.45)
+export const sun = new T.DirectionalLight(0xffe4c2, 2.65)
+const rimLight = new T.DirectionalLight(0x6ecbff, 0.72),
+  sky = new T.HemisphereLight(0xf2f8ff, 0x6c7c96, 1.38)
 sun.position.set(-70, 95, 45)
 sun.castShadow = true
-sun.shadow.mapSize.set(1024, 1024)
+// High-resolution 2048x2048 Soft PCF Shadows with tight texel-snapped frustum & smooth penumbra!
+sun.shadow.mapSize.set(2048, 2048)
+sun.shadow.radius = 3.6
 sun.shadow.camera.near = 10
 sun.shadow.camera.far = 260
-sun.shadow.camera.left = -40
-sun.shadow.camera.right = 40
-sun.shadow.camera.top = 40
-sun.shadow.camera.bottom = -40
-sun.shadow.bias = -0.0008
+sun.shadow.camera.left = -36
+sun.shadow.camera.right = 36
+sun.shadow.camera.top = 36
+sun.shadow.camera.bottom = -36
+sun.shadow.bias = -0.00035
+sun.shadow.normalBias = 0.035
 rimLight.position.set(85, 45, -75)
 scene.add(sun, sun.target, rimLight, sky)
 scene.background = new T.Color(0x88c9eb)
-scene.fog = new T.FogExp2(0xc4dff0, 0.0046)
+scene.fog = new T.FogExp2(0xc4dff0, 0.0022)
+
+// Dedicated Soft-Shadow SpotLight inside the Element Containment Vault!
+const vaultSpot = new T.SpotLight(0xd8fbff, 34, 22, Math.PI / 2.7, 0.68, 1.35)
+vaultSpot.position.set(0.4, 4.9, 1.8)
+vaultSpot.target.position.set(0, 0.7, -2.0)
+vaultSpot.castShadow = true
+vaultSpot.shadow.mapSize.set(1024, 1024)
+vaultSpot.shadow.radius = 4.0
+vaultSpot.shadow.bias = -0.0004
+vaultSpot.shadow.normalBias = 0.025
+vaultSpot.visible = false
+scene.add(vaultSpot, vaultSpot.target)
+
+export const sunDirection = new T.Vector3(-0.6, 0.7, 0.4)
+export let activeVaultAccent = 0x45fff0
 
 // Dynamic sky dome + orbiting sun + drifting clouds
 const skyCanvas = document.createElement('canvas')
@@ -182,11 +188,14 @@ export function light(time, high, inside, focusPos = null) {
   sunDirX = Math.cos(sunAngle) * -85
   sunDirY = Math.max(28, Math.sin(sunAngle) * 115)
   sunDirZ = 52
-  const fx = focusPos && !inside ? Math.round(focusPos.x / 4) * 4 : 0
-  const fz = focusPos && !inside ? Math.round(focusPos.z / 4) * 4 : 0
+  const fx = focusPos && !inside ? Math.round(focusPos.x / 2) * 2 : 0
+  const fz = focusPos && !inside ? Math.round(focusPos.z / 2) * 2 : 0
   sun.target.position.set(fx, 0, fz)
   sun.position.set(fx + sunDirX, sunDirY, fz + sunDirZ)
+  sunDirection.set(sunDirX, sunDirY, sunDirZ).normalize()
   sun.castShadow = !inside && !high && renderer.shadowMap.enabled
+  vaultSpot.visible = !!inside
+  vaultSpot.castShadow = !!inside && renderer.shadowMap.enabled
 
   sunDisc.position.set(
     Math.cos(sunAngle) * -560,
@@ -232,11 +241,13 @@ export function light(time, high, inside, focusPos = null) {
   }
   scene.background.copy(tmpBot)
   scene.fog.color.copy(tmpBot)
-  scene.fog.density = inside ? 0.001 : high ? 0.00055 : 0.0044
+  // Keep subtle fallback FogExp2 when Fast mode skips depth volumetric fog; stay light when full volumetric fog is active!
+  const fastMode = getGraphicsQuality() === 'fast'
+  scene.fog.density = inside ? 0.0005 : high ? 0.00045 : fastMode ? 0.0042 : 0.0014
   sun.color.setHex(dusk > 0.45 ? 0xffbc82 : 0xfff3de)
-  sun.intensity = 0.3 + k * 2.35
-  rimLight.intensity = 0.3 + 0.45 * (1 - k)
-  sky.intensity = inside ? 2.5 : 0.72 + k * 1.15
+  sun.intensity = inside ? 0.25 : 0.35 + k * 2.4
+  rimLight.intensity = 0.35 + 0.45 * (1 - k)
+  sky.intensity = inside ? 1.55 : 0.72 + k * 1.12
 }
 
 export const group = (p, x = 0, y = 0, z = 0) => {
@@ -432,7 +443,25 @@ const sedanBodyGeo = (() => {
   return g
 })()
 
-// Shared textured natural materials for realistic trees
+// Shared GPU-animated wind uniform for zero-overhead breeze sway across all Kolkata trees & Royal Palms!
+const windUniform = { value: 0 }
+function applyWindSway(mat: T.MeshStandardMaterial, amp = 0.12) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = windUniform
+    shader.vertexShader =
+      'uniform float uWindTime;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec4 wpWind = modelMatrix * vec4(transformed, 1.0);
+        float sway = sin(uWindTime * 1.85 + wpWind.x * 0.22 + wpWind.z * 0.18) * ${amp.toFixed(3)};
+        transformed.x += sway * clamp((position.y + 0.8) * 0.55, 0.0, 1.4);
+        transformed.z += sway * 0.65 * clamp((position.y + 0.8) * 0.55, 0.0, 1.4);`,
+      )
+  }
+}
+
+// Shared textured natural PBR materials for realistic trees
 const barkMat = new T.MeshStandardMaterial({
   map: barkTex,
   bumpMap: barkBump,
@@ -449,23 +478,26 @@ const leafCardMat = new T.MeshStandardMaterial({
   map: leafClusterTex,
   alphaTest: 0.42,
   side: T.DoubleSide,
-  roughness: 0.76,
+  roughness: 0.72,
   metalness: 0.02,
 })
+applyWindSway(leafCardMat, 0.09)
 const gulmoharCardMat = new T.MeshStandardMaterial({
   map: gulmoharClusterTex,
   alphaTest: 0.42,
   side: T.DoubleSide,
-  roughness: 0.74,
+  roughness: 0.7,
   metalness: 0.02,
 })
+applyWindSway(gulmoharCardMat, 0.1)
 const palmFrondMat = new T.MeshStandardMaterial({
   map: palmFrondTex,
   alphaTest: 0.4,
   side: T.DoubleSide,
-  roughness: 0.72,
+  roughness: 0.68,
   metalness: 0.02,
 })
+applyWindSway(palmFrondMat, 0.16)
 
 const carClearcoatMats = new Map()
 function carPaintMat(hex) {
@@ -474,10 +506,11 @@ function carPaintMat(hex) {
       hex,
       new T.MeshPhysicalMaterial({
         color: hex,
-        roughness: 0.24,
-        metalness: 0.34,
-        clearcoat: 0.9,
-        clearcoatRoughness: 0.12,
+        roughness: 0.19,
+        metalness: 0.42,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.07,
+        envMapIntensity: 1.45,
       }),
     )
   }
@@ -950,26 +983,55 @@ export function human(p, spy = false, shirt = 0x239c91, isPartner = false, carry
       taskProps.aura.visible = false
     }
   }
-  g.userData.walk = (s) => {
-    body.rotation.x = 0
-    body.rotation.z = 0
+  g.userData.walk = (s, sprintMix = 0) => {
+    const lean = Math.max(0, Math.min(1, sprintMix)) * 0.19
+    const hipY = 0.9
+    const ct = Math.cos(lean)
+    const st = Math.sin(lean)
+    const bob = Math.abs(s) * (0.048 + sprintMix * 0.032)
+    body.rotation.set(lean, -s * (0.12 + sprintMix * 0.06), s * 0.03)
+    body.position.set(0, bob + hipY * (1 - ct), -hipY * st)
+    headGroup.rotation.set(-lean * 0.65, s * 0.06, 0)
+    // Keep shoulders locked cleanly to the leaning torso during sprint!
+    const shY = hipY + 0.45 * ct + bob
+    const shZ = 0.45 * st
+    arms[0].position.set(-0.285, shY, shZ)
+    arms[1].position.set(0.285, shY, shZ)
     for (let i of [0, 1]) {
       let swing = i ? s : -s
-      legs[i].rotation.x = -swing
-      knees[i].rotation.x = Math.max(0, -swing) * 0.68
-      arms[i].rotation.x = swing * ((spy || isPartner) && i === 0 ? 0.3 : 0.72)
-      arms[i].rotation.z = 0
-      elbows[i].rotation.x = -Math.max(0, swing) * 0.42 - 0.08
+      legs[i].rotation.set(-swing * (1 + sprintMix * 0.2), 0, 0)
+      knees[i].rotation.set(Math.max(0, -swing) * (0.72 + sprintMix * 0.38), 0, 0)
+      const armMult = (spy || isPartner) && i === 0 ? 0.32 + sprintMix * 0.18 : 0.75 + sprintMix * 0.28
+      arms[i].rotation.set(swing * armMult - lean * 0.45, 0, 0)
+      elbows[i].rotation.set(-Math.max(0, swing) * 0.45 - 0.1 - sprintMix * 0.42, 0, 0)
     }
-    body.position.y = Math.abs(s) * 0.045
-    body.rotation.y = -s * 0.11
+  }
+  g.userData.jumpPose = (vy) => {
+    const up = Math.max(-1, Math.min(1, vy / 5))
+    body.rotation.set(0.12 - up * 0.08, 0, 0)
+    body.position.set(0, 0.02, 0)
+    arms[0].position.set(-0.285, 1.35, 0)
+    arms[1].position.set(0.285, 1.35, 0)
+    arms[0].rotation.set(-0.48 - up * 0.32, 0, -0.22)
+    arms[1].rotation.set(-0.48 - up * 0.32, 0, 0.22)
+    elbows[0].rotation.set(-0.55, 0, 0)
+    elbows[1].rotation.set(-0.55, 0, 0)
+    legs[0].rotation.set(-0.42 - up * 0.28, 0, -0.06)
+    legs[1].rotation.set(0.18 - up * 0.2, 0, 0.06)
+    knees[0].rotation.set(0.82 + up * 0.3, 0, 0)
+    knees[1].rotation.set(0.45, 0, 0)
   }
   g.userData.idle = (t) => {
-    body.position.y = Math.sin(t * 2.1) * 0.012
-    body.rotation.x = 0
-    body.rotation.z = 0
-    headGroup.rotation.x = 0
-    headGroup.rotation.y = Math.sin(t * 0.7) * 0.08
+    const breath = Math.sin(t * 2.2) * 0.015
+    body.position.set(0, breath, 0)
+    body.rotation.set(Math.sin(t * 2.2) * 0.015, Math.sin(t * 0.65) * 0.04, Math.sin(t * 0.9) * 0.018)
+    arms[0].position.set(-0.285, 1.35 + breath, 0)
+    arms[1].position.set(0.285, 1.35 + breath, 0)
+    arms[0].rotation.set(Math.sin(t * 1.4) * 0.03, 0, -0.03)
+    arms[1].rotation.set(-Math.sin(t * 1.4) * 0.03, 0, 0.03)
+    elbows[0].rotation.set(-0.1, 0, 0)
+    elbows[1].rotation.set(-0.1, 0, 0)
+    headGroup.rotation.set(Math.sin(t * 1.1) * 0.03, Math.sin(t * 0.75) * 0.11, 0)
   }
   g.userData.sit = () => {
     body.position.set(0, 0, 0)
@@ -1843,19 +1905,24 @@ function buildKolkataLandmarks(streets) {
 export async function init() {
   // Yield one paint cycle so the animated splash screen renders smoothly first
   await new Promise((r) => setTimeout(r, 40))
-  buildEnvironment()
+  initHDRI(renderer, scene)
+  initPlanarReflections(city, room)
+  initPostPipeline(renderer)
   await R.init()
   world = new R.World({ x: 0, y: 0, z: 0 })
   let streets = group(city)
 
+  // Full PBR Wet-After-Rain Kolkata Asphalt (NormalMap + RoughnessMap + HDRI Specular!)
   let asphalt = new T.Mesh(
     new T.CircleGeometry(252, 160),
     new T.MeshStandardMaterial({
       map: road,
-      bumpMap: roadBump,
-      bumpScale: 0.08,
-      roughness: 0.84,
-      metalness: 0.06,
+      normalMap: roadNormal,
+      normalScale: new T.Vector2(0.85, 0.85),
+      roughnessMap: roadRoughness,
+      roughness: 1.0,
+      metalness: 0.14,
+      envMapIntensity: 1.25,
     }),
   )
   asphalt.rotation.x = -Math.PI / 2
@@ -1892,9 +1959,12 @@ export async function init() {
 
   const pavingMat = new T.MeshStandardMaterial({
     map: paving,
-    bumpMap: pavingBump,
-    bumpScale: 0.06,
-    roughness: 0.82,
+    normalMap: pavingNormal,
+    normalScale: new T.Vector2(0.75, 0.75),
+    roughnessMap: pavingRoughness,
+    roughness: 1.0,
+    metalness: 0.04,
+    envMapIntensity: 0.75,
   })
 
   for (let [i, [x, z]] of points.entries()) {
@@ -2410,8 +2480,12 @@ const shell = group(room)
 const labFloorMesh = box(shell, 0x3b5468, 0, -0.1, 0, 14.4, 0.24, 14.4)
 labFloorMesh.material = new T.MeshStandardMaterial({
   map: labFloor,
-  roughness: 0.26,
-  metalness: 0.3,
+  normalMap: labFloorNormal,
+  normalScale: new T.Vector2(0.65, 0.65),
+  roughnessMap: labFloorRoughness,
+  roughness: 1.0,
+  metalness: 0.34,
+  envMapIntensity: 1.35,
 })
 labFloorMesh.userData.noBatch = true
 
@@ -2450,10 +2524,13 @@ for (let lx of [-3.4, 0, 3.4]) {
 
 const vaultWallMat = new T.MeshStandardMaterial({
   map: vaultWallTex,
-  bumpMap: vaultWallBump,
-  bumpScale: 0.16,
-  roughness: 0.48,
-  metalness: 0.34,
+  normalMap: vaultWallNormal,
+  normalScale: new T.Vector2(0.9, 0.9),
+  roughnessMap: vaultWallRoughness,
+  roughness: 1.0,
+  metalnessMap: vaultWallMetalness,
+  metalness: 0.88,
+  envMapIntensity: 1.35,
 })
 const telemetryMat = new T.MeshBasicMaterial({
   map: telemetryTex,
@@ -2634,14 +2711,32 @@ const vaultShield = new T.Mesh(
   }),
 )
 vaultShield.position.set(0, 2.34, -2)
-room.add(labHalo, labHalo2, vaultShield)
+// Volumetric Skylight Light Shaft Cones streaming down over the Element Containment Pedestal!
+const vaultShaftMat = new T.MeshBasicMaterial({
+  color: 0x58ffdc,
+  transparent: true,
+  opacity: 0.065,
+  side: T.DoubleSide,
+  blending: T.AdditiveBlending,
+  depthWrite: false,
+})
+const vaultShaft = new T.Mesh(
+  new T.CylinderGeometry(1.15, 2.35, 4.95, 24, 1, true),
+  vaultShaftMat,
+)
+vaultShaft.position.set(0, 2.52, -2)
+room.add(labHalo, labHalo2, vaultShield, vaultShaft)
 
 export function themeVault(accentHex: number, alert = false) {
   const col = alert ? 0xff4532 : accentHex
+  activeVaultAccent = col
   for (const m of vaultAccentMats) m.color.setHex(col)
   ;(labHalo.material as T.MeshBasicMaterial).color.setHex(col)
   ;(vaultShield.material as T.MeshBasicMaterial).color.setHex(col)
   ;(vaultShield.material as T.MeshBasicMaterial).opacity = alert ? 0.18 : 0.1
+  vaultShaftMat.color.setHex(col)
+  vaultShaftMat.opacity = alert ? 0.1 : 0.065
+  vaultSpot.color.setHex(alert ? 0xffa898 : 0xdafbff)
 }
 
 export const jar = group(room, 0, 1.25, -2),
@@ -2655,8 +2750,12 @@ for (let [y, r, h] of [
   m.material = new T.MeshPhysicalMaterial({
     color: 0xc3ecff,
     transparent: true,
-    opacity: 0.29,
-    roughness: 0.06,
+    opacity: 0.32,
+    roughness: 0.05,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    iridescence: 0.52,
+    envMapIntensity: 1.55,
   })
 }
 cyl(jar, gold, 0, 1.39, 0, 0.52, 0.17, 0.52)
@@ -2807,11 +2906,14 @@ export function vessel(state, a) {
 }
 
 export function animateEnvironment(now, inside) {
+  windUniform.value = now
   if (inside) {
     labHalo.rotation.z = now * 0.65
     labHalo.position.y = 1.32 + Math.sin(now * 2.2) * 0.04
     labHalo2.rotation.z = -now * 0.9
     labHalo2.position.y = 1.56 + Math.cos(now * 2.4) * 0.05
+    vaultShaft.rotation.y = now * 0.22
+    vaultShaftMat.opacity = 0.055 + Math.sin(now * 1.9) * 0.018
     return
   }
   beaconDiamond.rotation.y = now * 1.9
