@@ -33,11 +33,15 @@ import {
   themeVault,
   sunDirection,
   activeVaultAccent,
+  setRoadWetness,
+  getSignalState,
+  type SignalColor,
 } from './world'
 import {
   emitVfx,
   stepVfx,
   updateAmbientParticles,
+  updateRain,
   popups,
   pushPopup,
   prunePopups,
@@ -483,6 +487,24 @@ let modal = 'intro',
   exposed = '',
   timer = 20,
   phase = 0.36,
+  weatherMode: 'auto' | 'clear' | 'rain' = 'auto',
+  weatherClock = 0,
+  rain = 0,
+  wetness = 0,
+  activeSignal: null | {
+    ix: number
+    iz: number
+    axis: 'x' | 'z'
+    color: SignalColor
+    rem: number
+    distToI: number
+  } = null,
+  prevSigTrack: null | { key: string; distToI: number; color: SignalColor } = null,
+  waitedAtSignal = '',
+  lastGoodDriverAt = -30,
+  lastRedFineKey = '',
+  lastRedFineAt = -30,
+  redLightOffenses = 0,
   heat = 0,
   heatMax = 30,
   policeDelay = 0,
@@ -3643,6 +3665,40 @@ function panel() {
           )}
           {b('🍽 Nearest Restaurant', routeToNearestFood, !!inside)}
           {b(
+            'Weather: ' +
+              (weatherMode === 'auto'
+                ? 'Auto Monsoon'
+                : weatherMode === 'clear'
+                  ? 'Clear & Dry'
+                  : 'Monsoon Rain'),
+            () => {
+              weatherMode =
+                weatherMode === 'auto'
+                  ? 'rain'
+                  : weatherMode === 'rain'
+                    ? 'clear'
+                    : 'auto'
+              if (weatherMode === 'clear') {
+                rain = 0
+                wetness = 0
+                setRoadWetness(0)
+              } else if (weatherMode === 'rain') {
+                rain = 0.85
+                wetness = Math.max(wetness, 0.55)
+                setRoadWetness(wetness)
+              }
+              inform(
+                'Weather: ' +
+                  (weatherMode === 'auto'
+                    ? 'Auto Kolkata Monsoon Cycle'
+                    : weatherMode === 'clear'
+                      ? 'Clear & Dry Streets'
+                      : 'Monsoon Shower (Wet Roads)'),
+              )
+              draw()
+            },
+          )}
+          {b(
             'Graphics: ' +
               (getGraphicsQuality() === 'ultra'
                 ? 'Ultra (HDRI+Reflect+VolFog)'
@@ -3809,6 +3865,34 @@ function draw() {
           </>
         )
       })()}
+      {!modal && !job && activeSignal && !inside && !drone && (
+        <div
+          className={
+            'signal-hud sig-' +
+            activeSignal.color +
+            (heat > 0 ? ' sig-below-wanted' : '')
+          }
+          aria-live="polite"
+        >
+          <span className="sig-lights" aria-hidden="true">
+            <i className={'sig-bulb red' + (activeSignal.color === 'red' ? ' on' : '')} />
+            <i className={'sig-bulb amber' + (activeSignal.color === 'amber' ? ' on' : '')} />
+            <i className={'sig-bulb green' + (activeSignal.color === 'green' ? ' on' : '')} />
+          </span>
+          <span className="sig-label">
+            {activeSignal.color === 'red'
+              ? ride
+                ? 'RED · STOP!'
+                : 'RED SIGNAL'
+              : activeSignal.color === 'amber'
+                ? 'AMBER · SLOW'
+                : 'GREEN · GO'}
+          </span>
+          <span className="sig-meta">
+            {Math.ceil(activeSignal.rem)}s · {Math.max(1, Math.round(activeSignal.distToI - 5.5))}m
+          </span>
+        </div>
+      )}
       {popups.length > 0 && (
         <div className="vfx-popups" aria-live="polite">
           {popups.map((p) => (
@@ -3845,6 +3929,11 @@ function draw() {
               {inside ? inside.name + ' / F' + level : district(pos.x, pos.z)} ·{' '}
               {('0' + Math.floor((phase * 24 + 6) % 24)).slice(-2)}:
               {('0' + Math.floor((phase * 1440) % 60)).slice(-2)}
+              {!inside && (
+                <>
+                  {' '}· {rain > 0.15 ? '🌧 Rain' : wetness > 0.1 ? '💧 Wet' : '☀ Dry'}
+                </>
+              )}
             </div>
             {(ride ? turbo < 99 : stamina < 99) && (
               <div className="stamina-bar">
@@ -4391,13 +4480,14 @@ function move(dt) {
   } else {
     wasAirborne = true
   }
-  pos.y =
-    jump +
-    (!inside &&
-    Math.abs(pos.x - Math.round(pos.x / 36) * 36) < 12.5 &&
-    Math.abs(pos.z - Math.round(pos.z / 36) * 36) < 12.5
-      ? 0.17
-      : 0)
+  const sx = Math.abs(pos.x - Math.round(pos.x / 36) * 36)
+  const sz = Math.abs(pos.z - Math.round(pos.z / 36) * 36)
+  const onSidewalk =
+    !inside &&
+    sx < 12.5 &&
+    sz < 12.5 &&
+    Math.hypot(Math.max(0, sx - 9.28), Math.max(0, sz - 9.28)) < 3.22
+  pos.y = jump + (onSidewalk ? 0.17 : 0)
   sprintBlend += ((sprinting ? 1 : 0) - sprintBlend) * Math.min(1, dt * 10)
   if (jump > 0.08 && !ride) {
     spy.userData.jumpPose?.(vy)
@@ -4550,6 +4640,166 @@ setDuoListener(
     },
   },
 )
+function updateAgentTrafficSignal(nowTime: number) {
+  if (inside || drone || modal || job) {
+    activeSignal = null
+    prevSigTrack = null
+    return
+  }
+  let headingAngle = ride ? carHeading : yaw
+  if (ride && speed < -0.5) headingAngle += Math.PI
+  const fx = Math.sin(headingAngle)
+  const fz = -Math.cos(headingAngle)
+  let axis: 'x' | 'z' = Math.abs(fx) >= Math.abs(fz) ? 'x' : 'z'
+
+  const nearRoadZ = Math.round((pos.z - 18) / 36) * 36 + 18
+  const nearRoadX = Math.round((pos.x - 18) / 36) * 36 + 18
+  const distToXRoad = Math.abs(pos.z - nearRoadZ)
+  const distToZRoad = Math.abs(pos.x - nearRoadX)
+  // If physically on a road corridor while looking sideways toward shops/buildings, keep tracking the road corridor!
+  if ((axis === 'x' && distToXRoad > 7.6 && distToZRoad <= 7.6) || (axis === 'z' && distToZRoad > 7.6 && distToXRoad <= 7.6)) {
+    axis = distToXRoad <= distToZRoad ? 'x' : 'z'
+  }
+  const dir =
+    axis === 'x'
+      ? Math.abs(fx) > 0.12
+        ? fx >= 0
+          ? 1
+          : -1
+        : pos.x <= nearRoadX
+          ? 1
+          : -1
+      : Math.abs(fz) > 0.12
+        ? fz >= 0
+          ? 1
+          : -1
+        : pos.z <= nearRoadZ
+          ? 1
+          : -1
+
+  const crossCoord = axis === 'x' ? pos.z : pos.x
+  const crossI = Math.round((crossCoord - 18) / 36) * 36 + 18
+  if (Math.abs(crossCoord - crossI) > 7.8) {
+    activeSignal = null
+    prevSigTrack = null
+    return
+  }
+
+  const coord = axis === 'x' ? pos.x : pos.z
+  const nextI =
+    dir > 0
+      ? Math.floor((coord - 18) / 36 + 1) * 36 + 18
+      : Math.ceil((coord - 18) / 36 - 1) * 36 + 18
+  const distToI = (nextI - coord) * dir
+  const ix = axis === 'x' ? nextI : crossI
+  const iz = axis === 'x' ? crossI : nextI
+
+  // Match all central & arterial signalized Kolkata intersections
+  if (
+    Math.abs(ix - 18) > 108 ||
+    Math.abs(iz - 18) > 108 ||
+    distToI <= 0.5 ||
+    distToI >= (ride ? 26 : 19)
+  ) {
+    activeSignal = null
+    prevSigTrack = null
+    return
+  }
+
+  const st = getSignalState(nowTime, ix, iz)
+  const color: SignalColor = axis === 'x' ? st.ew : st.ns
+  const rem = axis === 'x' ? st.ewRem : st.nsRem
+  const sigKey = ix + ',' + iz + ':' + axis + ':' + dir
+
+  // Good Driver Bonus: stop cleanly before a Red line and wait for Green!
+  if (ride && ride.userData.agent && Math.abs(speed) < 1.8 && distToI >= 5.2 && distToI <= 14.8) {
+    if (color === 'red') {
+      waitedAtSignal = sigKey
+    } else if (
+      color === 'green' &&
+      waitedAtSignal === sigKey &&
+      nowTime - lastGoodDriverAt > 14
+    ) {
+      waitedAtSignal = ''
+      lastGoodDriverAt = nowTime
+      save.pts += 5
+      save.xp = (save.xp || 0) + 10
+      persist()
+      fanfare('chat')
+      emitVfx(pos, 'seal', false, 0.45)
+      pushPopup('🟢 GOOD DRIVER · +5 ◆', 'good', nowTime)
+      inform('🟢 Followed Kolkata traffic signal! +5 pts Good Driver bonus.')
+    }
+  }
+
+  // Detect crossing past the white stop line (5.8m from intersection center) into the junction!
+  if (prevSigTrack && prevSigTrack.key === sigKey && prevSigTrack.distToI >= 5.8 && distToI < 5.8) {
+    if (ride && ride.userData.agent && Math.abs(speed) > 3.2) {
+      if (color === 'red' && (lastRedFineKey !== sigKey || nowTime - lastRedFineAt > 6)) {
+        lastRedFineKey = sigKey
+        lastRedFineAt = nowTime
+        waitedAtSignal = ''
+        if (save.school) {
+          pushPopup('🚦 RED LIGHT! STOP AT SIGNALS', 'warn', nowTime)
+          inform('🚦 You crossed a RED traffic light! Stop behind the white line until Green.')
+        } else {
+          const fine = Math.min(save.pts, 15)
+          if (fine > 0) {
+            save.pts -= fine
+            persist()
+          }
+          redLightOffenses++
+          camShake = Math.max(camShake, 0.24)
+          sfx('fine')
+          emitVfx(pos, 'fine', false)
+          pushPopup(
+            fine > 0 ? '🚦 RED LIGHT CHALLAN · −' + fine + ' ◆' : '🚦 RED LIGHT VIOLATION!',
+            'bad',
+            nowTime,
+          )
+          if (redLightOffenses >= 2 || heat > 0) {
+            heat = Math.max(heat, 22)
+            heatMax = Math.max(heatMax, 22)
+            wantedStars = Math.max(1, wantedStars)
+            if (policeDelay <= 0 && !policeArrived) {
+              policeDelay = 5.5
+              policeDelayMax = 5.5
+            }
+            inform(
+              '🚨 Repeat Red-Light Jump! Kolkata Traffic Police alerted!' +
+                (fine > 0 ? ' (−' + fine + ' pts)' : ''),
+            )
+          } else {
+            inform(
+              '🚦 Red-Light Challan' +
+                (fine > 0 ? ' (−' + fine + ' pts)' : '') +
+                '! Stop on Red until Green for +5 pts Good Driver bonus.',
+            )
+          }
+        }
+      } else if (
+        color === 'amber' &&
+        (lastRedFineKey !== sigKey || nowTime - lastRedFineAt > 6)
+      ) {
+        lastRedFineKey = sigKey
+        lastRedFineAt = nowTime
+        pushPopup('🟡 AMBER LIGHT · SLOW DOWN', 'warn', nowTime)
+      }
+    } else if (
+      !ride &&
+      color === 'red' &&
+      (lastRedFineKey !== sigKey || nowTime - lastRedFineAt > 8)
+    ) {
+      lastRedFineKey = sigKey
+      lastRedFineAt = nowTime
+      pushPopup('🚦 RED SIGNAL · WATCH FOR TRAFFIC', 'warn', nowTime)
+    }
+  }
+
+  prevSigTrack = { key: sigKey, distToI, color }
+  activeSignal = { ix, iz, axis, color, rem, distToI }
+}
+
 function frame(ms) {
   let elapsed = ms / 1000 - now,
     dt = Math.min(0.085, elapsed || 0.016)
@@ -4830,6 +5080,30 @@ function frame(ms) {
     if (timer <= 0) blast()
   }
   phase = (phase + elapsed / 3600) % 1
+  // Dynamic Kolkata Monsoon Weather System (DRY by default! Wet roads & puddles occur ONLY during/after rain!)
+  if (!modal && !job) weatherClock += dt
+  let targetRain = 0
+  if (weatherMode === 'rain') {
+    targetRain = 1
+  } else if (weatherMode === 'auto') {
+    // 200s cycle: 0..105s Clear dry sunshine -> 105..142s Monsoon shower -> 142..200s Post-rain wet drying back to dry
+    const wc = weatherClock % 200
+    if (wc >= 105 && wc < 112) targetRain = (wc - 105) / 7
+    else if (wc >= 112 && wc < 135) targetRain = 1
+    else if (wc >= 135 && wc < 142) targetRain = 1 - (wc - 135) / 7
+  }
+  rain += (targetRain - rain) * Math.min(1, dt * 1.45)
+  if (rain < 0.002) rain = 0
+  if (weatherMode === 'clear') {
+    wetness = Math.max(0, wetness - dt * 0.5)
+  } else if (rain > 0.08) {
+    wetness = Math.min(1, wetness + dt * (0.12 + rain * 0.15))
+  } else {
+    wetness = Math.max(0, wetness - dt * 0.022)
+  }
+  setRoadWetness(wetness)
+  updateRain(now, pos, rain, !!inside || drone)
+  updateAgentTrafficSignal(now)
   light(phase, drone, inside, pos)
   animateEnvironment(now, !!inside)
   updateAmbientParticles(now, pos, phase, !!inside, activeVaultAccent)
@@ -4961,47 +5235,128 @@ function frame(ms) {
         continue
       }
       let p = m.position
-      m.visible = dist(p.x, p.z) < 76
+      m.visible = dist(p.x, p.z) < 84
+      // Auto-rejoin traffic once player walks/drives away from an abandoned vehicle!
+      if (m.userData.park && !m.userData.stand && dist(p.x, p.z) > 28) {
+        m.userData.park = false
+        m.userData.vel = 0
+        const ax = m.userData.axis || 'x'
+        const dr = m.userData.dir || 1
+        if (ax === 'x') {
+          const roadZ = Math.round((p.z - 18) / 36) * 36 + 18
+          p.z = roadZ + (dr > 0 ? 2.2 : -2.2)
+        } else {
+          const roadX = Math.round((p.x - 18) / 36) * 36 + 18
+          p.x = roadX + (dr > 0 ? -2.2 : 2.2)
+        }
+      }
       const axis = m.userData.axis || 'x'
       const dir = m.userData.dir || (j % 2 ? 1 : -1)
-      if (
-        !m.userData.park &&
-        !m.userData.stand &&
-        !modal &&
-        !job
-      ) {
-        const step = dir * dt * (4.2 + (j % 4))
-        const nx = axis === 'x' ? p.x + step : p.x
-        const nz = axis === 'z' ? p.z + step : p.z
-        // Brake smoothly if player (on foot) is right ahead in this vehicle's lane!
-        const relAhead =
-          axis === 'x' ? (pos.x - p.x) * dir : (pos.z - p.z) * dir
-        const relLat =
-          axis === 'x' ? Math.abs(pos.z - p.z) : Math.abs(pos.x - p.x)
-        const blockedByPlayer =
-          !ride && relAhead > -1.8 && relAhead < 5.2 && relLat < 2.1
-        let blockedByCar = false
+      const cruiseSpeed = (m.userData.type === 'Bike' ? 7.6 : 6.2) + (j % 4) * 0.85
+      if (m.userData.vel === undefined) m.userData.vel = cruiseSpeed * 0.7
+      if (!m.userData.park && !m.userData.stand && !modal && !job) {
+        let targetSpeed = cruiseSpeed
+        let stoppingAtSignal = false
+
+        // 1. Obey synchronized 4-way Kolkata Traffic Signals (Red = stop behind white line, Amber = slow/stop if before line, Green = go!)
+        const coord = axis === 'x' ? p.x : p.z
+        const crossCoord = axis === 'x' ? p.z : p.x
+        const crossI = Math.round((crossCoord - 18) / 36) * 36 + 18
+        const nextI =
+          dir > 0
+            ? Math.floor((coord - 18) / 36 + 1) * 36 + 18
+            : Math.ceil((coord - 18) / 36 - 1) * 36 + 18
+        const distToI = (nextI - coord) * dir
+        const ix = axis === 'x' ? nextI : crossI
+        const iz = axis === 'x' ? crossI : nextI
+        if (Math.abs(ix - 18) <= 108 && Math.abs(iz - 18) <= 108) {
+          const sig = getSignalState(now, ix, iz)
+          const myLight = axis === 'x' ? sig.ew : sig.ns
+          if (myLight === 'red' && distToI >= 6.4 && distToI <= 14.6) {
+            stoppingAtSignal = true
+            targetSpeed = distToI <= 8.2 ? 0 : cruiseSpeed * ((distToI - 8.2) / 6.4) * 0.65
+          } else if (myLight === 'amber' && distToI >= 8.4 && distToI <= 15.2) {
+            stoppingAtSignal = true
+            targetSpeed = distToI <= 9.6 ? 0 : cruiseSpeed * ((distToI - 9.6) / 5.6) * 0.55
+          }
+        }
+
+        // 2. Yield smoothly if the player (on foot or driving) is directly ahead in this lane!
+        const relAhead = axis === 'x' ? (pos.x - p.x) * dir : (pos.z - p.z) * dir
+        const relLat = axis === 'x' ? Math.abs(pos.z - p.z) : Math.abs(pos.x - p.x)
+        const blockedByPlayer = relAhead > 0.2 && relAhead < 8.4 && relLat < 2.0
+        if (blockedByPlayer) {
+          targetSpeed = relAhead < 4.6 ? 0 : Math.min(targetSpeed, cruiseSpeed * ((relAhead - 4.6) / 3.8))
+        }
+
+        // 3. Directional lane-aware car-following + cross-traffic yield (NEVER deadlocks opposite lanes or parked curb stands!)
         for (let k = 0; k < traffic.length; k++) {
           if (k === j) continue
-          const o = traffic[k].position
-          if (Math.hypot(o.x - nx, o.z - nz) < 5.2) {
-            blockedByCar = true
+          const o = traffic[k]
+          const op = o.position
+          const ahead = axis === 'x' ? (op.x - p.x) * dir : (op.z - p.z) * dir
+          if (ahead <= 0.3 || ahead >= 10.5) continue
+          const lat = axis === 'x' ? Math.abs(op.z - p.z) : Math.abs(op.x - p.x)
+          const oAxis = o.userData.axis || 'x'
+          if (oAxis === axis) {
+            // Same-lane vehicle ahead (opposite lane is 4.4m away; curb stand is 2.3m away — both ignored!)
+            if (lat < 1.85) {
+              const gap = m.userData.type === 'Bike' ? 4.4 : 5.4
+              if (ahead <= gap) {
+                targetSpeed = 0
+                break
+              }
+              const followSpeed = Math.max(0, ((ahead - gap) / (10.5 - gap)) * cruiseSpeed)
+              if (followSpeed < targetSpeed) targetSpeed = followSpeed
+            }
+          } else if (lat < 2.9 && ahead < 6.8 && !o.userData.stand) {
+            // Cross-street vehicle currently inside the intersection box ahead — yield cleanly!
+            targetSpeed = 0
             break
           }
         }
-        if (!blockedByCar && !blockedByPlayer) {
-          if (axis === 'x') {
-            if (Math.abs(nx) <= 198 && allowed(nx, p.z, 2.12)) p.x = nx
-            else p.x = -dir * 195
-          } else {
-            if (Math.abs(nz) <= 198 && allowed(p.x, nz, 2.12)) p.z = nz
-            else p.z = -dir * 195
+
+        // Deadlock safety watchdog (only when NOT intentionally stopped at a red/amber light or for the player)
+        if (!stoppingAtSignal && !blockedByPlayer && targetSpeed < 0.2) {
+          m.userData.stuck = (m.userData.stuck || 0) + dt
+          if (m.userData.stuck > 4.2) {
+            targetSpeed = cruiseSpeed * 0.55
+            m.userData.stuck = 0
           }
-          m.userData.wheels.forEach((w) => (w.rotation.x += dt * 10))
-          if (m.userData.type === 'Bike')
-            m.userData.driver.userData.rideBike(0, 0.55, false, false, now + j)
-        } else if (m.userData.type === 'Bike') {
-          m.userData.driver.userData.rideBike(0, 0, false, false, now + j)
+        } else {
+          m.userData.stuck = 0
+        }
+
+        const accel = targetSpeed < m.userData.vel ? 10.5 : 4.2
+        m.userData.vel += (targetSpeed - m.userData.vel) * Math.min(1, dt * accel)
+        if (m.userData.vel < 0.04) m.userData.vel = 0
+
+        const step = dir * dt * m.userData.vel
+        if (step !== 0) {
+          const nx = axis === 'x' ? p.x + step : p.x
+          const nz = axis === 'z' ? p.z + step : p.z
+          if (axis === 'x') {
+            if (Math.abs(nx) <= 204 && allowed(nx, p.z, 1.95)) p.x = nx
+            else p.x = -dir * 198
+          } else {
+            if (Math.abs(nz) <= 204 && allowed(p.x, nz, 1.95)) p.z = nz
+            else p.z = -dir * 198
+          }
+          m.userData.wheels.forEach((w) => (w.rotation.x += (m.userData.vel * dt) / 0.36))
+        }
+        if (m.userData.type === 'Bike' && m.visible) {
+          m.userData.driver.userData.rideBike(
+            0,
+            Math.min(1, m.userData.vel / 12),
+            targetSpeed < m.userData.vel - 0.8,
+            false,
+            now + j,
+          )
+        }
+        if (m.userData.tailGlow) {
+          m.userData.tailGlow.scale.setScalar(
+            m.userData.vel < 0.6 || targetSpeed < m.userData.vel - 0.8 ? 1.05 : 0.52,
+          )
         }
       } else if (m.userData.type === 'Bike' && m.visible) {
         m.userData.driver.userData.rideBike(0, 0, false, false, now + j)
@@ -5159,6 +5514,8 @@ function frame(ms) {
       playerPos: pos,
       fx,
       vaultAccentHex: activeVaultAccent,
+      rain,
+      wetness,
     })
     broadcastFrame(ms)
     rendered = ms

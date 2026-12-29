@@ -19,6 +19,8 @@ export interface RenderState {
   playerPos: T.Vector3
   fx: string
   vaultAccentHex: number
+  rain: number
+  wetness: number
 }
 
 let quality: GraphicsQuality = 'ultra'
@@ -266,34 +268,37 @@ const WetStreetReflectorShader = {
     }
 
     void main() {
-      // Mask reflections strictly onto Kolkata asphalt roadways & fountain plazas (not inside sidewalks/buildings)
+      // Mask reflections strictly onto Kolkata asphalt roadways using smooth rounded-corner sidewalk SDF (r = 3.2m)!
       vec2 blockCell = abs(vWorldPos.xz - floor((vWorldPos.xz + 18.0) / 36.0) * 36.0);
-      float onRoad = max(
-        smoothstep(11.9, 13.0, blockCell.x),
-        smoothstep(11.9, 13.0, blockCell.y)
-      );
+      vec2 q = blockCell - vec2(9.35, 9.35);
+      float sidewalkDist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 3.2;
+      float onRoad = smoothstep(-0.05, 0.55, sidewalkDist);
       if (onRoad < 0.02) discard;
 
       float dist = length(vWorldPos.xz - uCenter);
       float edgeFade = 1.0 - smoothstep(13.0, 26.5, dist);
       if (edgeFade < 0.01) discard;
 
+      // Localized rain puddles (realistic after-rain patches, NOT an entire flooded street!)
+      float pNoise = puddleNoise(vWorldPos.xz);
+      float pMask = smoothstep(0.42, 0.72, pNoise);
+      if (pMask < 0.02) discard;
+
       // Subtle animated water micro-ripple on planar reflection UVs
       vec2 rip = vec2(
-        sin(vWorldPos.x * 2.4 + uTime * 2.1) * 0.0022,
-        cos(vWorldPos.z * 2.7 - uTime * 1.8) * 0.0022
+        sin(vWorldPos.x * 2.6 + uTime * 2.4) * 0.0018,
+        cos(vWorldPos.z * 2.9 - uTime * 2.1) * 0.0018
       );
       vec4 projUv = vUv;
       projUv.xy += rip * projUv.w;
       vec3 refl = texture2DProj(tDiffuse, projUv).rgb * color;
 
-      // Grazing Schlick Fresnel + world-space damp wheel ruts & wet puddles
+      // Grazing Schlick Fresnel + localized rain puddle mask
       vec3 V = normalize(uCamPos - vWorldPos);
-      float fresnel = 0.24 + 0.76 * pow(1.0 - max(V.y, 0.0), 3.0);
-      float pMask = smoothstep(0.34, 0.72, puddleNoise(vWorldPos.xz));
-      float alpha = onRoad * edgeFade * fresnel * (0.28 + 0.72 * pMask) * uOpacity;
+      float fresnel = 0.25 + 0.75 * pow(1.0 - max(V.y, 0.0), 2.8);
+      float alpha = onRoad * edgeFade * fresnel * pMask * uOpacity;
 
-      gl_FragColor = vec4(refl, clamp(alpha, 0.0, 0.68));
+      gl_FragColor = vec4(refl, clamp(alpha, 0.0, 0.62));
     }
   `,
 }
@@ -344,11 +349,16 @@ let streetReflector: Reflector | null = null
 let vaultReflector: Reflector | null = null
 let lastInsideFlag = false
 let lastDroneFlag = false
+let lastWetness = 0
 
 function syncReflectorVisibility() {
   if (streetReflector) {
+    // Only show rain-puddle street planar reflections during/after rain (dry roads stay dry!)
     streetReflector.visible =
-      !lastInsideFlag && !lastDroneFlag && quality === 'ultra'
+      !lastInsideFlag &&
+      !lastDroneFlag &&
+      quality === 'ultra' &&
+      lastWetness > 0.04
   }
   if (vaultReflector) {
     vaultReflector.visible = lastInsideFlag && quality !== 'fast'
@@ -400,12 +410,13 @@ export function updatePlanarReflections(
   inside: boolean,
   drone: boolean,
   phase: number,
+  wetness: number,
 ) {
   lastInsideFlag = inside
   lastDroneFlag = drone
+  lastWetness = wetness
   syncReflectorVisibility()
   if (streetReflector && streetReflector.visible) {
-    // Follow player smoothly across the city so wet road reflections are always right beneath your feet/wheels!
     streetReflector.position.x = playerPos.x
     streetReflector.position.z = playerPos.z
     const u = (streetReflector.material as T.ShaderMaterial).uniforms
@@ -413,8 +424,8 @@ export function updatePlanarReflections(
     u.uCamPos.value.copy(cam.position)
     u.uCenter.value.set(playerPos.x, playerPos.z)
     const k = Math.max(0, Math.sin(phase * Math.PI * 2))
-    // Richer neon tarmac reflections at dusk & night, crisp monsoon sheen by day!
-    u.uOpacity.value = 0.42 + (1 - k) * 0.24
+    // Smoothly ramps in ONLY during/after rain and dries cleanly back to 0!
+    u.uOpacity.value = wetness * (0.38 + (1 - k) * 0.2)
   }
   if (vaultReflector && vaultReflector.visible) {
     const u = (vaultReflector.material as T.ShaderMaterial).uniforms
@@ -617,27 +628,29 @@ const blurMat = new T.ShaderMaterial({
   `,
 })
 
-// Pass 4: Cinematic 3-Way Lift/Gamma/Gain Color Grading + ACES Filmic Tone Mapping + Bloom + Vignette + Dither
+// Pass 4: FXAA 3.11 Sub-Pixel Anti-Aliasing + 3-Way Filmic ACES Color Grading + Bloom + Vignette + Dither
 const colorGradeMat = new T.ShaderMaterial({
   depthTest: false,
   depthWrite: false,
   uniforms: {
     tScene: { value: null },
     tBloom: { value: null },
-    uBloomStrength: { value: 0.34 },
+    uTexel: { value: new T.Vector2(1 / 1280, 1 / 720) },
+    uBloomStrength: { value: 0.3 },
     uExposure: { value: 1.08 },
     uLift: { value: new T.Vector3(-0.012, 0.004, 0.018) },
     uGamma: { value: new T.Vector3(1.01, 1.0, 0.99) },
     uGain: { value: new T.Vector3(1.05, 1.01, 0.96) },
-    uContrast: { value: 1.08 },
-    uSaturation: { value: 1.14 },
-    uVignette: { value: 0.26 },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.12 },
+    uVignette: { value: 0.24 },
     uTime: { value: 0 },
   },
   vertexShader: FULLSCREEN_VERT,
   fragmentShader: /* glsl */ `
     uniform sampler2D tScene;
     uniform sampler2D tBloom;
+    uniform vec2 uTexel;
     uniform float uBloomStrength;
     uniform float uExposure;
     uniform vec3 uLift;
@@ -659,12 +672,58 @@ const colorGradeMat = new T.ShaderMaterial({
       return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
     }
 
-    void main() {
-      vec3 hdr = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloomStrength;
-      hdr *= uExposure;
+    float lumaOf(vec3 rgb) {
+      return dot(rgb, vec3(0.299, 0.587, 0.114));
+    }
 
-      // Filmic ACES Tone Mapping
-      vec3 col = acesFilm(hdr);
+    // Tone-mapped sample helper for perceptual FXAA edge smoothing (eliminates jagged/broken lines!)
+    vec3 sampleTM(vec2 uv) {
+      vec3 c = texture2D(tScene, uv).rgb * uExposure;
+      return acesFilm(c);
+    }
+
+    void main() {
+      // FXAA 3.11 edge detection & smooth sub-pixel blend on tone-mapped scene!
+      vec3 rgbM = sampleTM(vUv);
+      vec3 rgbNW = sampleTM(vUv + vec2(-1.0, -1.0) * uTexel);
+      vec3 rgbNE = sampleTM(vUv + vec2( 1.0, -1.0) * uTexel);
+      vec3 rgbSW = sampleTM(vUv + vec2(-1.0,  1.0) * uTexel);
+      vec3 rgbSE = sampleTM(vUv + vec2( 1.0,  1.0) * uTexel);
+
+      float lumaM  = lumaOf(rgbM);
+      float lumaNW = lumaOf(rgbNW);
+      float lumaNE = lumaOf(rgbNE);
+      float lumaSW = lumaOf(rgbSW);
+      float lumaSE = lumaOf(rgbSE);
+
+      float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+      float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+      float lumaRange = lumaMax - lumaMin;
+
+      vec3 col = rgbM;
+      if (lumaRange > max(0.024, lumaMax * 0.065)) {
+        vec2 dir;
+        dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+        dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+        float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+        float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+        dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+
+        vec3 rgbA = 0.5 * (
+          sampleTM(vUv + dir * (1.0 / 3.0 - 0.5)) +
+          sampleTM(vUv + dir * (2.0 / 3.0 - 0.5))
+        );
+        vec3 rgbB = rgbA * 0.5 + 0.25 * (
+          sampleTM(vUv + dir * -0.5) +
+          sampleTM(vUv + dir *  0.5)
+        );
+        float lumaB = lumaOf(rgbB);
+        col = (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+      }
+
+      // Soft-screen selective HDR Bloom onto already ACES-tonemapped FXAA image (zero double-tonemapping!)
+      vec3 bloom = acesFilm(texture2D(tBloom, vUv).rgb * uBloomStrength * uExposure);
+      col = clamp(col + bloom * (1.0 - col * 0.32), 0.0, 1.0);
 
       // 3-Way Cinema Lift / Gamma / Gain Color Grading
       col = max(vec3(0.0), col * uGain + uLift * (1.0 - col));
@@ -678,10 +737,10 @@ const colorGradeMat = new T.ShaderMaterial({
       col = mix(vec3(luma), col, satBoost);
       col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
 
-      // Subtle Anamorphic Edge Vignette (frames focus cleanly without darkening HUD edges)
+      // Subtle Anamorphic Edge Vignette
       vec2 vc = vUv * 2.0 - 1.0;
       float vig = 1.0 - dot(vc * vec2(0.88, 0.78), vc * vec2(0.88, 0.78)) * uVignette;
-      col *= clamp(vig, 0.65, 1.0);
+      col *= clamp(vig, 0.68, 1.0);
 
       // Anti-banding sub-LSB triangular dither
       float dither = (fract(sin(dot(gl_FragCoord.xy + fract(uTime), vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
@@ -734,6 +793,7 @@ function createTargets(w: number, h: number) {
     depthBuffer: false,
   })
   blurMat.uniforms.uTexel.value.set(1 / bw, 1 / bh)
+  colorGradeMat.uniforms.uTexel.value.set(1 / safeW, 1 / safeH)
 }
 
 export function initPostPipeline(renderer: T.WebGLRenderer) {
@@ -774,6 +834,7 @@ export function renderWithStack(
     state.inside,
     state.drone,
     state.phase,
+    state.wetness,
   )
 
   if (!postReady || !sceneTarget || !fogTarget || !bloomA || !bloomB || quality === 'fast') {
@@ -810,12 +871,15 @@ export function renderWithStack(
   fu.uDrone.value = state.drone ? 1 : 0
 
   tmpColorA.setHex(0x162b46).lerp(tmpColorB.setHex(0xd99a74), dusk * 0.72).lerp(tmpColorB.setHex(0x9bcde6), k)
+  if (state.rain > 0.02) {
+    tmpColorA.lerp(tmpColorB.setHex(0x6c8296), state.rain * 0.62)
+  }
   fu.uFogColor.value.copy(tmpColorA)
   fu.uSunFogColor.value.setHex(dusk > 0.35 ? 0xffae5c : k < 0.2 ? 0x6ea8ff : 0xffe4ae)
   fu.uVaultFogColor.value.setHex(state.vaultAccentHex || 0x26b8c4).multiplyScalar(0.55)
-  fu.uDensity.value = 0.0046 + dusk * 0.002 + night * 0.0014
+  fu.uDensity.value = 0.0044 + dusk * 0.0018 + night * 0.0012 + state.rain * 0.0042
   fu.uHeightFalloff.value = 0.068
-  fu.uMieStrength.value = 0.35 + k * 0.35 + dusk * 0.5
+  fu.uMieStrength.value = (0.35 + k * 0.35 + dusk * 0.5) * (1 - state.rain * 0.65)
 
   quadMesh.material = volumetricFogMat
   renderer.setRenderTarget(fogTarget)
@@ -882,6 +946,13 @@ export function renderWithStack(
     gu.uVignette.value = 0.22
   }
 
+  if (state.rain > 0.05 && !state.inside) {
+    // Moody cool monsoon rain color grade
+    gu.uSaturation.value -= state.rain * 0.12
+    gu.uExposure.value -= state.rain * 0.06
+    gu.uGain.value.x -= state.rain * 0.04
+    gu.uGain.value.z += state.rain * 0.05
+  }
   if (state.heat > 0) {
     // Subtle high-tension cinema contrast boost during Kolkata Police chase
     gu.uContrast.value += 0.05

@@ -86,6 +86,7 @@ let burstPoints: T.Points | null = null
 let burstGeo: T.BufferGeometry | null = null
 let cityAmbient: T.Points | null = null
 let vaultAmbient: T.Points | null = null
+let rainLines: T.LineSegments | null = null
 let vfxLight: T.PointLight | null = null
 let lightEnergy = 0
 let lightDecay = 3.5
@@ -307,6 +308,82 @@ function ensurePool() {
     0.52,
   )
   room.add(vaultAmbient)
+
+  // GPU-Animated Kolkata Monsoon Falling Rain Streaks (1300 streaks, 1 draw call, zero wrap stretching!)
+  const RAIN_COUNT = 1300
+  const rPos = new Float32Array(RAIN_COUNT * 6)
+  const rOff = new Float32Array(RAIN_COUNT * 6)
+  const rSeed = new Float32Array(RAIN_COUNT * 6)
+  for (let i = 0; i < RAIN_COUNT; i++) {
+    const rx = (Math.random() - 0.5) * 44
+    const ry = Math.random() * 24
+    const rz = (Math.random() - 0.5) * 44
+    const len = 0.65 + Math.random() * 0.45
+    const s1 = Math.random(),
+      s2 = Math.random(),
+      s3 = Math.random()
+    // Both endpoints share identical center so mod() wrapping NEVER stretches a streak across the sky!
+    for (let k = 0; k < 2; k++) {
+      rPos[i * 6 + k * 3 + 0] = rx
+      rPos[i * 6 + k * 3 + 1] = ry
+      rPos[i * 6 + k * 3 + 2] = rz
+      rSeed[i * 6 + k * 3 + 0] = s1
+      rSeed[i * 6 + k * 3 + 1] = s2
+      rSeed[i * 6 + k * 3 + 2] = s3
+    }
+    rOff[i * 6 + 0] = 0
+    rOff[i * 6 + 1] = 0
+    rOff[i * 6 + 2] = 0
+    rOff[i * 6 + 3] = -0.13
+    rOff[i * 6 + 4] = -len
+    rOff[i * 6 + 5] = -0.06
+  }
+  const rGeo = new T.BufferGeometry()
+  rGeo.setAttribute('position', new T.BufferAttribute(rPos, 3))
+  rGeo.setAttribute('aOffset', new T.BufferAttribute(rOff, 3))
+  rGeo.setAttribute('aSeed', new T.BufferAttribute(rSeed, 3))
+  const rMat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uOrigin: { value: new T.Vector3() },
+      uIntensity: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aOffset;
+      attribute vec3 aSeed;
+      uniform float uTime;
+      uniform vec3 uOrigin;
+      varying float vAlpha;
+      void main() {
+        vec3 box = vec3(44.0, 24.0, 44.0);
+        vec3 p = position;
+        p.y -= uTime * (19.0 + aSeed.x * 8.0);
+        p.x -= uTime * 2.2;
+        vec3 rel = mod(p - uOrigin + box * 0.5, box) - box * 0.5;
+        vec3 wp = uOrigin + rel;
+        wp.y = mod(p.y, box.y) + 0.6;
+        wp += aOffset;
+        float edge = 1.0 - smoothstep(14.0, 22.0, length(rel.xz));
+        vAlpha = edge * smoothstep(0.1, 1.4, wp.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uIntensity;
+      varying float vAlpha;
+      void main() {
+        gl_FragColor = vec4(0.8, 0.91, 1.0, vAlpha * uIntensity * 0.62);
+      }
+    `,
+  })
+  rainLines = new T.LineSegments(rGeo, rMat)
+  rainLines.frustumCulled = false
+  rainLines.visible = false
+  rainLines.renderOrder = 7
+  city.add(rainLines)
 
   for (let i = 0; i < MAX_RINGS; i++) {
     const mat = new T.MeshBasicMaterial({
@@ -768,6 +845,23 @@ export function updateAmbientParticles(
       u.uColorA.value.setHex(vaultAccentHex || 0x4effdf)
       u.uColorB.value.setHex(0xffd570)
     }
+  }
+}
+
+export function updateRain(
+  time: number,
+  playerPos: T.Vector3,
+  rainIntensity: number,
+  inRoom: boolean,
+) {
+  ensurePool()
+  if (!rainLines) return
+  rainLines.visible = !inRoom && rainIntensity > 0.03
+  if (rainLines.visible) {
+    const u = (rainLines.material as T.ShaderMaterial).uniforms
+    u.uTime.value = time
+    u.uOrigin.value.set(playerPos.x, 0, playerPos.z)
+    u.uIntensity.value = rainIntensity
   }
 }
 

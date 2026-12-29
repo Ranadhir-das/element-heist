@@ -13,7 +13,7 @@ function tile(painter, size = 512, repeat = true, colorSpace = true) {
   const tex = new T.CanvasTexture(canvas)
   if (repeat) tex.wrapS = tex.wrapT = T.RepeatWrapping
   if (colorSpace) tex.colorSpace = T.SRGBColorSpace
-  tex.anisotropy = 4
+  tex.anisotropy = 8
   return tex
 }
 
@@ -528,6 +528,7 @@ export const barkBump = tile(
   false,
 )
 barkBump.repeat.set(1, 2)
+export const barkNormal = normalFromCanvas(barkBump, 2.6)
 
 // Ringed Kolkata Royal Palm trunk texture
 export const palmBarkTex = tile((c, n) => {
@@ -543,86 +544,84 @@ export const palmBarkTex = tile((c, n) => {
 }, 128)
 palmBarkTex.repeat.set(1, 4)
 
-// Realistic alpha-cutout botanical foliage cluster (overlapping pointed leaves + veins + twigs!)
+// Photorealistic organically shaded tropical Kolkata botanical leaf cluster (soft dappled natural greens + ambient occlusion core — no cartoon outline look!)
 function makeLeafCluster(gulmohar = false) {
   return tile(
     (c, n) => {
       c.clearRect(0, 0, n, n)
-      // Fine branching twigs radiating from center
-      c.strokeStyle = '#3d281a'
-      c.lineCap = 'round'
-      for (let t = 0; t < 7; t++) {
-        const a = (t / 7) * Math.PI * 2 + rand() * 0.4
-        c.lineWidth = 3.2
-        c.beginPath()
-        c.moveTo(n * 0.5, n * 0.55)
-        c.lineTo(
-          n * 0.5 + Math.cos(a) * n * 0.34,
-          n * 0.5 + Math.sin(a) * n * 0.34,
-        )
-        c.stroke()
-      }
-      // 72 overlapping botanical pointed leaves (dark inner -> sunlit emerald tips)
+      // Soft dark inner foliage shadow core so canopy looks lush & volumetric instead of paper-thin cutouts
+      const coreG = c.createRadialGradient(n * 0.5, n * 0.52, n * 0.05, n * 0.5, n * 0.52, n * 0.36)
+      coreG.addColorStop(0, gulmohar ? 'rgba(26,56,28,0.88)' : 'rgba(20,52,27,0.88)')
+      coreG.addColorStop(0.7, gulmohar ? 'rgba(32,74,34,0.45)' : 'rgba(28,68,34,0.42)')
+      coreG.addColorStop(1, 'rgba(24,58,28,0)')
+      c.fillStyle = coreG
+      c.beginPath()
+      c.arc(n * 0.5, n * 0.52, n * 0.36, 0, Math.PI * 2)
+      c.fill()
+
+      // 145 richly layered, naturally colored tropical banyan/neem leaves (deep olive shadows -> warm sunlit sage tips)
       const greens = gulmohar
-        ? ['#1b562e', '#266e38', '#338440', '#449a48', '#206334']
-        : ['#144a2a', '#1d6236', '#2a7c42', '#3e994b', '#5bb656', '#72c75e']
-      for (let i = 0; i < 76; i++) {
-        const ring = Math.sqrt(rand()) * 0.41
+        ? ['#1d4323', '#27572c', '#326b34', '#3f7f3c', '#4d9244']
+        : ['#183c20', '#214e29', '#2b6131', '#38753b', '#498b44', '#5ca04d']
+      for (let i = 0; i < 145; i++) {
+        const ring = Math.pow(rand(), 0.62) * 0.42
         const ang = rand() * Math.PI * 2
         const lx = n * (0.5 + Math.cos(ang) * ring)
         const ly = n * (0.5 + Math.sin(ang) * ring)
-        const leafAng = ang + (rand() - 0.5) * 1.1
-        const len = n * (0.095 + rand() * 0.07)
-        const wid = len * (0.36 + rand() * 0.14)
-        const shadeIdx = Math.min(
-          greens.length - 1,
-          Math.floor((ring / 0.42) * greens.length + rand() * 1.2),
+        const leafAng = ang + (rand() - 0.5) * 1.4
+        const len = n * (0.068 + rand() * 0.055)
+        const wid = len * (0.42 + rand() * 0.16)
+        // Sunlit top/outer leaves brighter, lower/inner leaves darker for real 3D foliage depth!
+        const sunBias = (1 - ly / n) * 1.4 + ring * 3.2 + (rand() - 0.5) * 1.2
+        const shadeIdx = Math.max(
+          0,
+          Math.min(greens.length - 1, Math.floor(sunBias)),
         )
         c.save()
         c.translate(lx, ly)
         c.rotate(leafAng)
         c.fillStyle = greens[shadeIdx]
         c.beginPath()
-        c.moveTo(-len * 0.2, 0)
+        c.moveTo(-len * 0.25, 0)
         c.quadraticCurveTo(len * 0.3, -wid, len, 0)
-        c.quadraticCurveTo(len * 0.3, wid, -len * 0.2, 0)
+        c.quadraticCurveTo(len * 0.3, wid, -len * 0.25, 0)
         c.closePath()
         c.fill()
-        // Crisp sunlit central vein
-        c.strokeStyle = 'rgba(180,240,140,0.28)'
-        c.lineWidth = 1.1
-        c.beginPath()
-        c.moveTo(-len * 0.12, 0)
-        c.lineTo(len * 0.85, 0)
-        c.stroke()
+        // Soft natural highlight along sunlit upper lobe
+        if (shadeIdx >= greens.length - 2) {
+          c.fillStyle = 'rgba(175,215,120,0.18)'
+          c.beginPath()
+          c.ellipse(len * 0.35, -wid * 0.22, len * 0.34, wid * 0.22, 0, 0, Math.PI * 2)
+          c.fill()
+        }
         c.restore()
       }
       if (gulmohar) {
-        // Fiery crimson & vermilion Kolkata Gulmohar (Krishnachura) blossoms
-        const blooms = ['#d6281c', '#ef4423', '#ff6d28', '#ff9d2e', '#ffcf48']
-        for (let b = 0; b < 32; b++) {
-          const ring = Math.sqrt(rand()) * 0.38
+        // Natural rich crimson/scarlet Kolkata Krishnachura (Gulmohar) blossom clusters
+        const blooms = ['#b82418', '#d43a20', '#e65826', '#f2822e', '#f5b242']
+        for (let b = 0; b < 42; b++) {
+          const ring = Math.sqrt(rand()) * 0.39
           const ang = rand() * Math.PI * 2
           const bx = n * (0.5 + Math.cos(ang) * ring)
-          const by = n * (0.48 + Math.sin(ang) * ring)
+          const by = n * (0.46 + Math.sin(ang) * ring)
           for (let p = 0; p < 5; p++) {
-            const pa = (p / 5) * Math.PI * 2 + rand() * 0.3
+            const pa = (p / 5) * Math.PI * 2 + rand() * 0.4
             c.fillStyle = blooms[(b + p) % blooms.length]
             c.beginPath()
             c.ellipse(
-              bx + Math.cos(pa) * 7,
-              by + Math.sin(pa) * 7,
-              6.5,
-              4.2,
+              bx + Math.cos(pa) * 5.2,
+              by + Math.sin(pa) * 5.2,
+              4.8,
+              3.2,
               pa,
               0,
               Math.PI * 2,
             )
             c.fill()
           }
-          c.fillStyle = '#ffe885'
+          c.fillStyle = '#ffe294'
           c.beginPath()
-          c.arc(bx, by, 2.4, 0, Math.PI * 2)
+          c.arc(bx, by, 1.8, 0, Math.PI * 2)
           c.fill()
         }
       }

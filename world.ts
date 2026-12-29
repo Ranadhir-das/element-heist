@@ -21,6 +21,7 @@ import {
   telemetryTex,
   barkTex,
   barkBump,
+  barkNormal,
   palmBarkTex,
   leafClusterTex,
   gulmoharClusterTex,
@@ -69,7 +70,7 @@ document.body.prepend(renderer.domElement)
 function resize() {
   cam.aspect = innerWidth / innerHeight
   cam.updateProjectionMatrix()
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5))
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2.0))
   renderer.setSize(innerWidth, innerHeight)
   resizePostPipeline(renderer)
 }
@@ -339,6 +340,196 @@ function mergeSimpleGeos(geos) {
   return out
 }
 
+// Smooth Rounded-Corner Kolkata Sidewalk Slab (r = 3.2m circular corner fillets + soft top bevel!)
+const roundedSlabGeo = (() => {
+  const half = 12.48
+  const r = 3.2
+  const s = new T.Shape()
+  s.moveTo(-half + r, -half)
+  s.lineTo(half - r, -half)
+  s.absarc(half - r, -half + r, r, -Math.PI / 2, 0, false)
+  s.lineTo(half, half - r)
+  s.absarc(half - r, half - r, r, 0, Math.PI / 2, false)
+  s.lineTo(-half + r, half)
+  s.absarc(-half + r, half - r, r, Math.PI / 2, Math.PI, false)
+  s.lineTo(-half, -half + r)
+  s.absarc(-half + r, -half + r, r, Math.PI, Math.PI * 1.5, false)
+  const g = new T.ExtrudeGeometry(s, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelThickness: 0.035,
+    bevelSize: 0.04,
+    bevelSegments: 2,
+    curveSegments: 10,
+  })
+  g.rotateX(Math.PI / 2)
+  g.translate(0, 0.18, 0)
+  // Normalize UVs to world-tile 0..1 across 25m slab so sandstone flagstones stay crisp & proportional!
+  const pos = g.attributes.position
+  const uv = g.attributes.uv
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, (pos.getX(i) + half) / 25, (pos.getZ(i) + half) / 25)
+  }
+  g.computeVertexNormals()
+  return g
+})()
+
+// Tapered organic tubular geometry helper along a 3D CatmullRomCurve3 (for real curving tree trunks, limbs & palms!)
+function taperedTube(
+  pts: T.Vector3[],
+  rStart: number,
+  rEnd: number,
+  tubularSegs = 12,
+  radialSegs = 8,
+) {
+  const curve = new T.CatmullRomCurve3(pts)
+  const geo = new T.TubeGeometry(curve, tubularSegs, 1, radialSegs, false)
+  const pos = geo.attributes.position
+  const v = new T.Vector3()
+  const c = new T.Vector3()
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs
+    curve.getPointAt(t, c)
+    // Natural organic root flare at base + smooth taper toward crown
+    const flare = t < 0.18 ? 1 + (0.18 - t) * 1.9 : 1
+    const rad = (rStart + (rEnd - rStart) * t) * flare
+    for (let j = 0; j <= radialSegs; j++) {
+      const idx = i * (radialSegs + 1) + j
+      v.fromBufferAttribute(pos, idx)
+      v.sub(c).multiplyScalar(rad).add(c)
+      pos.setXYZ(idx, v.x, v.y, v.z)
+    }
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+const curvedTrunkGeo = taperedTube(
+  [
+    new T.Vector3(0, 0.2, 0),
+    new T.Vector3(0.08, 1.3, -0.05),
+    new T.Vector3(-0.06, 2.4, 0.08),
+    new T.Vector3(0.04, 3.45, 0.02),
+  ],
+  0.34,
+  0.19,
+  12,
+  9,
+)
+
+const curvedLimbGeo = taperedTube(
+  [
+    new T.Vector3(0, 0, 0),
+    new T.Vector3(0.45, 0.55, 0.08),
+    new T.Vector3(1.05, 1.15, -0.06),
+    new T.Vector3(1.65, 1.55, 0.04),
+  ],
+  0.145,
+  0.045,
+  10,
+  7,
+)
+
+const curvedPalmGeo = taperedTube(
+  [
+    new T.Vector3(0, 0.25, 0),
+    new T.Vector3(0.18, 2.1, 0.05),
+    new T.Vector3(0.46, 4.3, -0.04),
+    new T.Vector3(0.32, 6.65, 0.04),
+  ],
+  0.26,
+  0.14,
+  14,
+  9,
+)
+
+// Organic bumpy volumetric canopy core (gives every tree realistic 3D mass & deep inner foliage shadow!)
+const canopyCoreGeo = (() => {
+  const g = new T.IcosahedronGeometry(1.0, 2)
+  const p = g.attributes.position
+  const v = new T.Vector3()
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i)
+    const n =
+      1 +
+      0.16 * Math.sin(v.x * 4.3 + v.z * 3.1) +
+      0.11 * Math.cos(v.y * 5.2 - v.x * 2.8)
+    v.multiplyScalar(n)
+    v.y *= 0.72
+    p.setXYZ(i, v.x, v.y, v.z)
+  }
+  g.computeVertexNormals()
+  return g
+})()
+
+// Smooth molded LatheGeometry stone planter ring around street trees
+const planterCurbGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.84, 0.0),
+    new T.Vector2(1.06, 0.0),
+    new T.Vector2(1.08, 0.26),
+    new T.Vector2(1.02, 0.42),
+    new T.Vector2(1.05, 0.48),
+    new T.Vector2(0.95, 0.52),
+    new T.Vector2(0.82, 0.48),
+    new T.Vector2(0.82, 0.36),
+  ],
+  20,
+)
+
+// Classic Heritage Kolkata Fluted Cast-Iron Streetlamp Base & Gooseneck Swan-Arm
+const lampBaseGeo = new T.LatheGeometry(
+  [
+    new T.Vector2(0.24, 0.0),
+    new T.Vector2(0.22, 0.14),
+    new T.Vector2(0.17, 0.36),
+    new T.Vector2(0.19, 0.46),
+    new T.Vector2(0.13, 0.82),
+    new T.Vector2(0.15, 0.94),
+    new T.Vector2(0.085, 1.15),
+    new T.Vector2(0.068, 4.95),
+    new T.Vector2(0.11, 5.05),
+    new T.Vector2(0.06, 5.25),
+  ],
+  14,
+)
+
+const lampArmGeo = taperedTube(
+  [
+    new T.Vector3(0, 4.78, 0),
+    new T.Vector3(0.26, 5.18, 0),
+    new T.Vector3(0.68, 5.38, 0),
+    new T.Vector3(0.92, 5.16, 0),
+  ],
+  0.042,
+  0.028,
+  12,
+  7,
+)
+
+// Sculpted Curved Cantilever Traffic Signal Mast Arm + Hooded Anti-Glare Visor
+const signalArmGeo = taperedTube(
+  [
+    new T.Vector3(0, 4.45, 0),
+    new T.Vector3(0.0, 5.05, 0.48),
+    new T.Vector3(0.0, 5.28, 1.45),
+    new T.Vector3(0.0, 5.24, 2.55),
+  ],
+  0.095,
+  0.068,
+  12,
+  8,
+)
+
+const visorGeo = new T.CylinderGeometry(0.128, 0.116, 0.25, 12, 1, true, Math.PI * 0.45, Math.PI * 1.1)
+visorGeo.rotateX(Math.PI / 2)
+const visorMat = new T.MeshStandardMaterial({
+  color: 0x121920,
+  roughness: 0.48,
+  metalness: 0.25,
+  side: T.DoubleSide,
+})
+
 // Realistic 4-plane crossed domed botanical leaf bouquet (looks lush from 360° & overhead!)
 const bouquetGeo = (() => {
   const parts = []
@@ -464,8 +655,8 @@ function applyWindSway(mat: T.MeshStandardMaterial, amp = 0.12) {
 // Shared textured natural PBR materials for realistic trees
 const barkMat = new T.MeshStandardMaterial({
   map: barkTex,
-  bumpMap: barkBump,
-  bumpScale: 0.14,
+  normalMap: barkNormal,
+  normalScale: new T.Vector2(1.15, 1.15),
   roughness: 0.92,
   metalness: 0.02,
 })
@@ -474,30 +665,42 @@ const palmBarkMat = new T.MeshStandardMaterial({
   roughness: 0.9,
   metalness: 0.02,
 })
+const canopyCoreGreenMat = new T.MeshStandardMaterial({
+  color: 0x224c27,
+  roughness: 0.88,
+  metalness: 0.02,
+})
+const canopyCoreGulmoharMat = new T.MeshStandardMaterial({
+  color: 0x3b4d26,
+  roughness: 0.86,
+  metalness: 0.02,
+})
+applyWindSway(canopyCoreGreenMat, 0.06)
+applyWindSway(canopyCoreGulmoharMat, 0.06)
 const leafCardMat = new T.MeshStandardMaterial({
   map: leafClusterTex,
-  alphaTest: 0.42,
+  alphaTest: 0.38,
+  side: T.DoubleSide,
+  roughness: 0.78,
+  metalness: 0.02,
+})
+applyWindSway(leafCardMat, 0.08)
+const gulmoharCardMat = new T.MeshStandardMaterial({
+  map: gulmoharClusterTex,
+  alphaTest: 0.38,
+  side: T.DoubleSide,
+  roughness: 0.76,
+  metalness: 0.02,
+})
+applyWindSway(gulmoharCardMat, 0.09)
+const palmFrondMat = new T.MeshStandardMaterial({
+  map: palmFrondTex,
+  alphaTest: 0.38,
   side: T.DoubleSide,
   roughness: 0.72,
   metalness: 0.02,
 })
-applyWindSway(leafCardMat, 0.09)
-const gulmoharCardMat = new T.MeshStandardMaterial({
-  map: gulmoharClusterTex,
-  alphaTest: 0.42,
-  side: T.DoubleSide,
-  roughness: 0.7,
-  metalness: 0.02,
-})
-applyWindSway(gulmoharCardMat, 0.1)
-const palmFrondMat = new T.MeshStandardMaterial({
-  map: palmFrondTex,
-  alphaTest: 0.4,
-  side: T.DoubleSide,
-  roughness: 0.68,
-  metalness: 0.02,
-})
-applyWindSway(palmFrondMat, 0.16)
+applyWindSway(palmFrondMat, 0.14)
 
 const carClearcoatMats = new Map()
 function carPaintMat(hex) {
@@ -1629,6 +1832,26 @@ export const towers = [],
   foodShops = []
 
 let world
+let asphaltMat: T.MeshStandardMaterial | null = null
+let roadWetActive = false
+const dryRoadCol = new T.Color(0xffffff)
+const wetRoadCol = new T.Color(0x96a6b8)
+
+export function setRoadWetness(w: number) {
+  if (!asphaltMat) return
+  const wet = Math.max(0, Math.min(1, w))
+  const wantMap = wet > 0.04
+  if (wantMap !== roadWetActive) {
+    roadWetActive = wantMap
+    asphaltMat.roughnessMap = wantMap ? roadRoughness : null
+    asphaltMat.needsUpdate = true
+  }
+  asphaltMat.roughness = wantMap ? 1.0 - wet * 0.14 : 0.93
+  asphaltMat.metalness = 0.02 + wet * 0.1
+  asphaltMat.envMapIntensity = 0.24 + wet * 0.62
+  asphaltMat.color.copy(dryRoadCol).lerp(wetRoadCol, wet * 0.78)
+}
+
 const beaconLights = []
 const trafficSignalLights = []
 const fountainJets = []
@@ -1648,39 +1871,37 @@ function natMesh(parent, geo, mat, x, y, z, sx, sy, sz, tintHex = 0xffffff, cast
   return m
 }
 
-// Next-Gen Original-Style Natural Trees (bark-textured forked trunks + multi-layer botanical alpha-cutout leaf canopies + feathery Royal Palms!)
+// Next-Gen Photorealistic Natural Kolkata Trees (curved gnarled TubeGeometry trunks + organic volumetric canopy + layered botanical foliage!)
 function buildTree(parent, detail, tx, tz, variant) {
-  // Ornate Kolkata brick-and-plaster tree guard + rich dark soil bed
-  cyl(parent, 0xf2e4cc, tx, 0.26, tz, 2.05, 0.34, 2.05)
-  cyl(parent, 0xb83c2d, tx, 0.49, tz, 1.9, 0.18, 1.9)
-  cyl(parent, 0x3b2c22, tx, 0.56, tz, 1.68, 0.06, 1.68)
+  // Smooth molded LatheGeometry stone planter curb + terracotta soil bed
+  const planter = mesh(parent, planterCurbGeo, 0xe8dcc4, tx, 0.16, tz, 1, 1, 1)
+  planter.rotation.y = variant * 0.5
+  cyl(parent, 0xb83c2d, tx, 0.48, tz, 1.96, 0.1, 1.96)
+  cyl(parent, 0x3b2c22, tx, 0.54, tz, 1.66, 0.06, 1.66)
 
-  // Every 4th tree is a tall graceful Kolkata Royal Palm with ringed bark & 12 feathery pinnate fronds!
+  // Every 4th tree is a graceful curving Kolkata Royal Palm with ringed bark & 12 arching feathery fronds!
   if (variant % 4 === 2) {
-    for (let seg = 0; seg < 7; seg++) {
-      const lean = Math.sin(seg * 0.22) * 0.38 * (variant % 2 ? 1 : -1)
-      const r = 0.48 - seg * 0.035
-      natMesh(
-        parent,
-        taperCyl,
-        palmBarkMat,
-        tx + lean,
-        0.84 + seg * 0.88,
-        tz,
-        r,
-        0.95,
-        r,
-      )
-    }
-    const topX = tx + Math.sin(6 * 0.22) * 0.38 * (variant % 2 ? 1 : -1)
-    const topY = 6.75
-    // Smooth emerald crownshaft + coconut cluster
-    cyl(parent, 0x2f7d44, topX, topY - 0.18, tz, 0.34, 0.78, 0.34)
+    const palmYaw = variant * 0.9 + (variant % 2 ? 0 : Math.PI)
+    const trunk = natMesh(
+      parent,
+      curvedPalmGeo,
+      palmBarkMat,
+      tx,
+      0.16,
+      tz,
+      1.0,
+      1.0,
+      1.0,
+    )
+    trunk.rotation.y = palmYaw
+    const topX = tx + Math.cos(palmYaw) * 0.32
+    const topZ = tz - Math.sin(palmYaw) * 0.32
+    const topY = 6.72
+    cyl(parent, 0x2d6e3e, topX, topY - 0.15, topZ, 0.34, 0.76, 0.34)
     for (let c = 0; c < 4; c++) {
       const ca = c * 1.57 + variant
-      ball(detail, 0x5c7c2c, topX + Math.cos(ca) * 0.22, topY - 0.48, tz + Math.sin(ca) * 0.22, 0.22, 0.26, 0.22)
+      ball(detail, 0x56722b, topX + Math.cos(ca) * 0.22, topY - 0.46, topZ + Math.sin(ca) * 0.22, 0.22, 0.25, 0.22)
     }
-    // 12 arching feathery alpha-cutout pinnate fronds in 2 lush tiers
     for (let f = 0; f < 12; f++) {
       const tier = f < 5 ? 1 : 0
       const ang = ((f % (tier ? 5 : 7)) / (tier ? 5 : 7)) * Math.PI * 2 + tier * 0.45 + variant * 0.3
@@ -1690,89 +1911,85 @@ function buildTree(parent, detail, tx, tz, variant) {
         palmFrondMat,
         topX,
         topY + 0.14 + tier * 0.16,
-        tz,
-        tier ? 0.92 : 1.15,
+        topZ,
+        tier ? 0.94 : 1.18,
         1.0,
-        tier ? 0.88 : 1.12,
-        tier ? 0xeefce8 : 0xd5f0cf,
+        tier ? 0.9 : 1.14,
+        tier ? 0xe5f5de : 0xcce3c4,
         false,
       )
       frond.rotation.y = ang
-      frond.rotation.x = tier ? -0.45 : -0.05
+      frond.rotation.x = tier ? -0.44 : -0.06
     }
     shadow(detail, tx, 0.19, tz, 5.8, 5.8)
     return
   }
 
-  // Sculptural bark-textured hardwood trunk + flaring buttress roots + natural forked branches
-  natMesh(parent, taperCyl, barkMat, tx, 1.75, tz, 0.72, 3.2, 0.72)
-  for (let rt = 0; rt < 4; rt++) {
-    const ra = rt * 1.57 + variant * 0.4
-    const root = natMesh(
-      parent,
-      taperCyl,
-      barkMat,
-      tx + Math.sin(ra) * 0.34,
-      0.85,
-      tz + Math.cos(ra) * 0.34,
-      0.24,
-      0.95,
-      0.24,
-    )
-    root.rotation.z = -Math.sin(ra) * 0.48
-    root.rotation.x = Math.cos(ra) * 0.48
-  }
+  // Organic curving, gnarled TubeGeometry hardwood trunk + 5 naturally curving forked boughs!
+  const trunkRot = variant * 1.25
+  const trunk = natMesh(parent, curvedTrunkGeo, barkMat, tx, 0.18, tz, 1.0, 1.0, 1.0)
+  trunk.rotation.y = trunkRot
+
   for (let br = 0; br < 5; br++) {
-    const a = (br / 5) * Math.PI * 2 + variant * 0.55
+    const a = (br / 5) * Math.PI * 2 + variant * 0.65
     const bough = natMesh(
       parent,
-      taperCyl,
+      curvedLimbGeo,
       barkMat,
-      tx + Math.sin(a) * 0.85,
-      3.55 + (br % 2) * 0.25,
-      tz + Math.cos(a) * 0.85,
-      0.3,
-      2.25,
-      0.3,
+      tx,
+      3.15 + (br % 2) * 0.28,
+      tz,
+      0.85 + (br % 3) * 0.12,
+      0.88 + (br % 2) * 0.15,
+      0.88,
     )
-    bough.rotation.z = -Math.sin(a) * 0.62
-    bough.rotation.x = Math.cos(a) * 0.62
-    // Secondary forked limb reaching outward into the crown
-    const sub = natMesh(
-      detail,
-      taperCyl,
-      barkMat,
-      tx + Math.sin(a + 0.35) * 1.65,
-      4.45 + (br % 2) * 0.3,
-      tz + Math.cos(a + 0.35) * 1.65,
-      0.16,
-      1.35,
-      0.16,
-      0xffffff,
-      false,
-    )
-    sub.rotation.z = -Math.sin(a + 0.35) * 0.82
-    sub.rotation.x = Math.cos(a + 0.35) * 0.82
+    bough.rotation.y = a
+    bough.rotation.z = 0.06 * ((br % 2) - 0.5)
   }
 
-  // Lush natural multi-layered botanical leaf canopy (alpha-cutout leaf clusters!)
+  // Deep volumetric 3D shaded canopy inner mass + 11 lush organic botanical leaf bouquets!
   const gulmohar = variant % 5 === 0
   const foliageMat = gulmohar ? gulmoharCardMat : leafCardMat
+  const coreMat = gulmohar ? canopyCoreGulmoharMat : canopyCoreGreenMat
   const tints = gulmohar
-    ? [0xffffff, 0xffeedd, 0xf2f7e8, 0xffe4d2, 0xe8f5e0]
-    : [0xffffff, 0xe6f8df, 0xcbe8c8, 0xf4ffd8, 0xd8f0d2]
+    ? [0xffffff, 0xf8e9dc, 0xe8efe0, 0xfce0ce, 0xe2eed8]
+    : [0xffffff, 0xebf5e4, 0xd4e6cf, 0xf2f8de, 0xcde0c7]
 
-  // 9 overlapping 4-plane botanical leaf bouquets forming a rich natural spreading crown
+  // Soft 3D inner volumetric crown lobes (gives tree real mass & natural shaded depth from every angle!)
+  for (const [cx, cy, cz, sx, sy, sz] of [
+    [0, 5.35, 0, 1.95, 1.55, 1.95],
+    [1.05, 4.85, 0.55, 1.32, 1.12, 1.32],
+    [-1.05, 4.9, -0.45, 1.35, 1.1, 1.28],
+    [0.15, 4.8, -1.05, 1.28, 1.08, 1.28],
+  ]) {
+    const core = natMesh(
+      parent,
+      canopyCoreGeo,
+      coreMat,
+      tx + cx,
+      cy,
+      tz + cz,
+      sx,
+      sy,
+      sz,
+      0xffffff,
+      true,
+    )
+    core.rotation.y = variant + cx
+  }
+
   const crownNodes = [
-    [0, 5.75, 0, 2.25],
-    [1.45, 4.95, 0.55, 1.88],
-    [-1.4, 5.0, 0.7, 1.85],
-    [0.5, 5.05, -1.5, 1.82],
-    [-0.95, 4.85, -1.25, 1.8],
-    [0.95, 4.55, 1.45, 1.72],
-    [-1.55, 4.45, -0.35, 1.68],
-    [1.55, 4.45, -0.65, 1.68],
-    [0.0, 4.55, 1.55, 1.72],
+    [0, 5.85, 0, 2.3],
+    [1.52, 5.05, 0.55, 1.95],
+    [-1.48, 5.1, 0.7, 1.92],
+    [0.55, 5.15, -1.52, 1.88],
+    [-1.0, 4.95, -1.28, 1.85],
+    [1.0, 4.65, 1.48, 1.78],
+    [-1.58, 4.55, -0.35, 1.75],
+    [1.58, 4.55, -0.65, 1.75],
+    [0.0, 4.65, 1.58, 1.78],
+    [0.85, 5.65, -0.75, 1.72],
+    [-0.85, 5.6, 0.8, 1.72],
   ]
   for (let k = 0; k < crownNodes.length; k++) {
     const [ox, oy, oz, sc] = crownNodes[k]
@@ -1787,7 +2004,7 @@ function buildTree(parent, detail, tx, tz, variant) {
       oy + (k % 3) * 0.14,
       tz + cz,
       sc,
-      sc * 0.86,
+      sc * 0.84,
       sc,
       tints[k % tints.length],
       k < 4,
@@ -1795,20 +2012,123 @@ function buildTree(parent, detail, tx, tz, variant) {
     bq.rotation.set((k % 3 - 1) * 0.14, rot, (k % 2 - 0.5) * 0.12)
   }
 
-  shadow(detail, tx, 0.19, tz, 6.8, 6.8)
-  for (let k = 0; k < 8; k++) {
-    const a = k * 0.785
-    cyl(
-      detail,
-      0x16242b,
-      tx + Math.sin(a) * 0.72,
-      1.04,
-      tz + Math.cos(a) * 0.72,
-      0.045,
-      1.05,
-      0.045,
+  shadow(detail, tx, 0.19, tz, 7.2, 7.2)
+}
+
+// Authentic Ornate Heritage Kolkata Cast-Iron Double-Gooseneck Streetlamp with Warm Teardrop Lanterns!
+function buildStreetLamp(parent, detail, lx, lz) {
+  const lampMetal = 0x16292d
+  const brass = 0xd6a64c
+  // Fluted cast-iron colonial base + tapered column
+  mesh(parent, lampBaseGeo, lampMetal, lx, 0.16, lz, 1, 1, 1)
+  cyl(parent, brass, lx, 1.12, lz, 0.24, 0.08, 0.24)
+  cyl(parent, brass, lx, 4.92, lz, 0.22, 0.08, 0.22)
+  ball(parent, brass, lx, 5.38, lz, 0.16, 0.22, 0.16)
+  // Twin gracefully arched gooseneck brackets + sculpted lantern hoods & frosted glowing globes!
+  for (let side of [-1, 1]) {
+    const arm = mesh(parent, lampArmGeo, lampMetal, lx, 0.16, lz, 1, 1, 1)
+    arm.rotation.y = side < 0 ? Math.PI : 0
+    arm.userData.noCastShadow = true
+    const gx = lx + side * 0.92
+    // Lantern crown hood + brass collar + warm frosted glass luminaire
+    mesh(parent, domeGeo, lampMetal, gx, 5.38, lz, 0.42, 0.26, 0.42)
+    cyl(parent, brass, gx, 5.36, lz, 0.38, 0.05, 0.38)
+    const bulb = new T.Mesh(
+      round,
+      new T.MeshStandardMaterial({
+        color: 0xfff0c8,
+        emissive: 0xffc666,
+        emissiveIntensity: 1.35,
+        roughness: 0.2,
+      }),
     )
+    bulb.position.set(gx, 5.2, lz)
+    bulb.scale.set(0.28, 0.34, 0.28)
+    bulb.userData.noBatch = true
+    parent.add(bulb)
+    glow(detail, gx, 5.16, lz, 3.8, 0xffc466)
   }
+}
+
+// Synchronized 4-Way Kolkata Intersection Signal Phase Engine (24s cycle: 9.5s Green, 2.5s Amber per axis!)
+export type SignalColor = 'green' | 'amber' | 'red'
+export function getSignalState(time: number, ix: number, iz: number): {
+  ew: SignalColor
+  ns: SignalColor
+  ewRem: number
+  nsRem: number
+} {
+  const offset = (((Math.round(ix / 36) + Math.round(iz / 36)) % 4) + 4) % 4 * 3.0
+  const cyc = ((time + offset) % 24 + 24) % 24
+  if (cyc < 9.5) {
+    return { ew: 'green', ns: 'red', ewRem: 9.5 - cyc, nsRem: 12.0 - cyc }
+  }
+  if (cyc < 12.0) {
+    return { ew: 'amber', ns: 'red', ewRem: 12.0 - cyc, nsRem: 12.0 - cyc }
+  }
+  if (cyc < 21.5) {
+    return { ew: 'red', ns: 'green', ewRem: 24.0 - cyc, nsRem: 21.5 - cyc }
+  }
+  return { ew: 'red', ns: 'amber', ewRem: 24.0 - cyc, nsRem: 24.0 - cyc }
+}
+
+// Sculpted 3D Kolkata Cantilever Traffic Signal Gantry with Hooded 3-Aspect Fresnel Lenses (Red / Amber / Green)!
+function buildTrafficGantry(detail, x, z) {
+  const gx = 10.65,
+    gz = 10.65
+  const ix = x + 18,
+    iz = z + 18
+  // Concrete footing + galvanized steel mast with yellow/black Kolkata safety bands
+  cyl(detail, 0x8f989e, gx, 0.25, gz, 0.52, 0.36, 0.52)
+  cyl(detail, 0x1e2b36, gx, 2.55, gz, 0.22, 4.5, 0.22)
+  for (let b = 0; b < 4; b++) {
+    cyl(detail, b % 2 ? 0x161e26 : 0xf5be2e, gx, 0.65 + b * 0.34, gz, 0.245, 0.3, 0.245)
+  }
+  // Curved overhead cantilever arm reaching out over the avenue + short side bracket for N-S signal head
+  mesh(detail, signalArmGeo, 0x263542, gx, 0.15, gz, 1, 1, 1)
+  rounded(detail, 0x263542, gx + 0.36, 3.85, gz, 0.68, 0.1, 0.1)
+
+  const makeHead = (hx: number, hy: number, hz: number, rotY: number) => {
+    const head = group(detail, hx, hy, hz)
+    head.rotation.y = rotY
+    head.userData.noBatch = true
+    // Rounded matte-black aluminum housing + high-visibility Kolkata yellow backplate trim
+    rounded(head, 0x141b22, 0, 0, 0, 0.44, 1.18, 0.28)
+    rounded(head, 0xf2b924, 0, 0, -0.06, 0.52, 1.26, 0.06)
+
+    const mkLens = (ly: number, offCol: number) => {
+      // Sculpted overhanging anti-glare top visor hood over each lens!
+      const visor = new T.Mesh(visorGeo, visorMat)
+      visor.position.set(0, ly + 0.02, 0.22)
+      visor.userData.noBatch = true
+      head.add(visor)
+      // Recessed domed Fresnel glass lens
+      const mat = new T.MeshBasicMaterial({ color: offCol })
+      const lens = new T.Mesh(round, mat)
+      lens.position.set(0, ly, 0.145)
+      lens.scale.set(0.22, 0.22, 0.1)
+      lens.userData.noBatch = true
+      head.add(lens)
+      return lens
+    }
+    const red = mkLens(0.35, 0x2c0d0d)
+    const amber = mkLens(0.0, 0x2e2209)
+    const green = mkLens(-0.35, 0x0b2c1a)
+    const halo = glow(head, 0, 0, 0.28, 1.85, 0x2cff82)
+    return { red, amber, green, halo }
+  }
+
+  // Dual back-to-back synchronized heads (zero z-fighting, visible cleanly from all 4 approaches!)
+  const ewHead = makeHead(gx - 0.15, 4.86, gz + 2.38, -Math.PI / 2)
+  const ewHeadBack = makeHead(gx + 0.15, 4.86, gz + 2.38, Math.PI / 2)
+  const nsHead = makeHead(gx + 0.56, 3.85, gz + 0.15, 0)
+  const nsHeadBack = makeHead(gx + 0.56, 3.85, gz - 0.15, Math.PI)
+  trafficSignalLights.push({
+    ix,
+    iz,
+    ewHeads: [ewHead, ewHeadBack],
+    nsHeads: [nsHead, nsHeadBack],
+  })
 }
 
 function buildParkBlock(f, detail, x, z, idx) {
@@ -1912,19 +2232,17 @@ export async function init() {
   world = new R.World({ x: 0, y: 0, z: 0 })
   let streets = group(city)
 
-  // Full PBR Wet-After-Rain Kolkata Asphalt (NormalMap + RoughnessMap + HDRI Specular!)
-  let asphalt = new T.Mesh(
-    new T.CircleGeometry(252, 160),
-    new T.MeshStandardMaterial({
-      map: road,
-      normalMap: roadNormal,
-      normalScale: new T.Vector2(0.85, 0.85),
-      roughnessMap: roadRoughness,
-      roughness: 1.0,
-      metalness: 0.14,
-      envMapIntensity: 1.25,
-    }),
-  )
+  // Dry-by-default PBR Kolkata Asphalt (smoothly turns wet & reflective ONLY during/after monsoon rain!)
+  asphaltMat = new T.MeshStandardMaterial({
+    map: road,
+    normalMap: roadNormal,
+    normalScale: new T.Vector2(0.75, 0.75),
+    roughnessMap: null,
+    roughness: 0.92,
+    metalness: 0.03,
+    envMapIntensity: 0.28,
+  })
+  let asphalt = new T.Mesh(new T.CircleGeometry(252, 160), asphaltMat)
   asphalt.rotation.x = -Math.PI / 2
   asphalt.receiveShadow = true
   city.add(asphalt)
@@ -1986,29 +2304,65 @@ export async function init() {
       lod = group(city, x, 0, z)
     facades.push({ x, z, detail, f, lod })
 
-    // Raised textured sandstone sidewalk slab + Kolkata red/cream curbs
-    let slab = box(streets, 0xa7a298, x, 0.088, z, 25, 0.176, 25)
-    slab.material = pavingMat
+    // Smooth Rounded-Corner Sandstone Sidewalk Slab (r = 3.2m street fillets!) + Sweeping Curved Kolkata Curbs
+    let slab = new T.Mesh(roundedSlabGeo, pavingMat)
+    slab.position.set(x, 0, z)
     slab.castShadow = false
     slab.receiveShadow = true
+    slab.userData.noBatch = true
+    streets.add(slab)
     if (!isPark) shadow(detail, 0, 0.19, 6.2, 23.5, 13.5)
 
-    for (let k = -6; k <= 6; k++)
+    // Straight curb runs between rounded corners (-9.28 .. +9.28)
+    for (let k = -4; k <= 4; k++)
       for (let j of [-1, 1]) {
         let c = k % 2 ? 0xc24335 : 0xf4e8d4
-        box(streets, c, x + 1.91 * k, 0.13, z + j * 12.49, 1.91, 0.26, 0.16)
-        box(streets, c, x + j * 12.49, 0.13, z + 1.91 * k, 0.16, 0.26, 1.91)
+        rounded(streets, c, x + 2.04 * k, 0.14, z + j * 12.48, 2.02, 0.24, 0.2)
+        rounded(streets, c, x + j * 12.48, 0.14, z + 2.04 * k, 0.2, 0.24, 2.02)
       }
+    // Smoothly curving quarter-circle Kolkata red/cream corner kerbstones around all 4 rounded corners (exact tangent alignment, zero gaps!)
+    const cr = 3.2,
+      co = 9.28
+    for (let sx of [-1, 1]) {
+      for (let sz of [-1, 1]) {
+        const cx = x + sx * co
+        const cz = z + sz * co
+        for (let seg = 0; seg < 8; seg++) {
+          const t = (seg + 0.5) / 8
+          const ang = t * (Math.PI / 2)
+          const px = cx + sx * Math.cos(ang) * cr
+          const pz = cz + sz * Math.sin(ang) * cr
+          const tx = -sx * Math.sin(ang)
+          const tz = sz * Math.cos(ang)
+          const curbSeg = rounded(
+            streets,
+            seg % 2 ? 0xc24335 : 0xf4e8d4,
+            px,
+            0.14,
+            pz,
+            0.72,
+            0.24,
+            0.22,
+          )
+          curbSeg.rotation.y = Math.atan2(-tz, tx)
+        }
+      }
+    }
 
-    // Crisp road center dashes + dual zebra crossings
+    // Crisp road center dashes + white stop lines + dual zebra crossings
     for (let k = -2; k <= 2; k++) {
       box(streets, 0xffc642, x + k * 5.2, 0.015, z + 18, 2.8, 0.02, 0.14)
       box(streets, 0xffc642, x + 18, 0.015, z + k * 5.2, 0.14, 0.02, 2.8)
     }
-    for (let k = -4; k <= 4; k++) {
-      box(streets, 0xf2f4f7, x + k * 1.1, 0.016, z + 13.9, 0.54, 0.022, 2.25)
+    for (let k = -3; k <= 3; k++) {
+      box(streets, 0xf2f4f7, x + k * 1.1, 0.016, z + 13.85, 0.54, 0.022, 2.15)
       if (i % 2 === 0)
-        box(streets, 0xf2f4f7, x + 13.9, 0.016, z + k * 1.1, 2.25, 0.022, 0.54)
+        box(streets, 0xf2f4f7, x + 13.85, 0.016, z + k * 1.1, 2.15, 0.022, 0.54)
+    }
+    // Crisp intersection traffic stop lines right before zebra crossings on approaching lanes!
+    if (Math.abs(x) <= 108 && Math.abs(z) <= 108) {
+      box(streets, 0xf4f7fa, x + 11.4, 0.018, z + 20.2, 0.34, 0.022, 4.1)
+      box(streets, 0xf4f7fa, x + 15.8, 0.018, z + 11.4, 4.1, 0.022, 0.34)
     }
 
     // Kolkata tram tracks, sleepers & overhead catenary arch along central boulevard
@@ -2020,22 +2374,18 @@ export async function init() {
         box(streets, 0x464f5a, x + t, 0.014, 18, 0.35, 0.02, 2.0)
       }
       if (Math.abs(x) <= 144) {
-        cyl(streets, 0x1d2b36, x + 12.2, 3.8, 12.7, 0.15, 7.6, 0.15)
-        box(streets, 0x1d2b36, x + 12.2, 7.45, 16.0, 0.12, 0.12, 6.8)
+        cyl(streets, 0x1d2b36, x + 9.2, 3.8, 12.2, 0.16, 7.6, 0.16)
+        rounded(streets, 0x1d2b36, x + 9.2, 7.45, 15.8, 0.14, 0.14, 7.2)
         box(streets, 0x3b5364, x, 7.35, 18.0, 36, 0.04, 0.04)
       }
     }
 
-    // Animated traffic lights at central intersections
-    if (Math.abs(x) <= 108 && Math.abs(z) <= 108 && i % 3 === 0) {
-      cyl(detail, 0x1d2935, 11.7, 2.35, 11.7, 0.14, 4.7, 0.14)
-      box(detail, 0x18222d, 11.7, 4.5, 12.15, 0.36, 0.96, 0.32)
-      const lamp = box(detail, 0x2cff82, 11.7, 4.24, 12.33, 0.2, 0.2, 0.04)
-      lamp.material = new T.MeshBasicMaterial({ color: 0x2cff82 })
-      lamp.userData.noBatch = true
-      trafficSignalLights.push({ lamp, phaseOffset: i * 1.7 })
-      box(detail, 0x3b1818, 11.7, 4.74, 12.33, 0.2, 0.2, 0.04)
-      box(detail, 0x3b3112, 11.7, 4.49, 12.33, 0.2, 0.2, 0.04)
+    // Sculpted 3D Hooded Cantilever Traffic Signals at all central & arterial intersections (synchronized E-W & N-S Red/Amber/Green!)
+    if (Math.abs(x) <= 108 && Math.abs(z) <= 108) {
+      buildTrafficGantry(detail, x, z)
+      world.createCollider(
+        R.ColliderDesc.cuboid(0.34, 2.4, 0.34).setTranslation(x + 10.65, 2.4, z + 10.65),
+      )
     }
 
     if (isPark) {
@@ -2142,26 +2492,23 @@ export async function init() {
         }
       }
 
-      // Solid Ground-Floor Architectural Plinth Wall, Heavy Corner Buttresses & Entrance Portico!
+      // Solid Ground-Floor Architectural Plinth Wall, Smooth Cylindrical Corner Columns & Beveled Entrance Portico!
       const plinthCol = !d ? 0x8e563b : hot ? 0x2a343f : 0x1b3449
       const trimCol = !d ? 0xf2dec0 : 0x8daec2
-      // Thick masonry/concrete perimeter skirt wrapping all 4 exterior base walls (prevents hollow look!)
-      box(f, plinthCol, 0, 1.72, -7.56, 16.45, 3.38, 0.42)
+      rounded(f, plinthCol, 0, 1.72, -7.56, 16.45, 3.38, 0.44)
       for (let side of [-1, 1]) {
-        box(f, plinthCol, side * 8.12, 1.72, 0, 0.42, 3.38, 15.48)
-        // Front solid wall panels flanking the recessed entrance doorway
-        box(f, plinthCol, side * 5.28, 1.72, 7.62, 5.75, 3.38, 0.42)
-        // Heavy architectural structural corner columns rising up the full building height
-        box(f, trimCol, side * 8.15, n * 1.7 + 0.17, 7.62, 0.66, n * 3.4, 0.66)
-        box(f, trimCol, side * 8.15, n * 1.7 + 0.17, -7.62, 0.66, n * 3.4, 0.66)
-        // Molded ground-floor plinth cap ledge
-        box(f, trimCol, side * 8.22, 3.44, 0, 0.56, 0.2, 15.72)
+        rounded(f, plinthCol, side * 8.12, 1.72, 0, 0.44, 3.38, 15.48)
+        rounded(f, plinthCol, side * 5.28, 1.72, 7.62, 5.75, 3.38, 0.44)
+        // Smooth cylindrical rounded architectural corner columns rising full building height (zero harsh boxy corners!)
+        cyl(f, trimCol, side * 8.08, n * 1.7 + 0.17, 7.56, 0.78, n * 3.4, 0.78)
+        cyl(f, trimCol, side * 8.08, n * 1.7 + 0.17, -7.56, 0.78, n * 3.4, 0.78)
+        rounded(f, trimCol, side * 8.2, 3.44, 0, 0.56, 0.22, 15.68)
       }
-      box(f, trimCol, 0, 3.44, -7.66, 16.72, 0.2, 0.56)
-      // Raised sandstone entrance threshold step + recessed warm soffit canopy
-      box(f, 0xd8cdb8, 0, 0.24, 8.2, 5.2, 0.22, 1.35)
-      box(f, cream, 0, 3.36, 8.05, 7.2, 0.34, 2.65)
-      box(f, 0x1e364a, 0, 3.18, 8.05, 6.8, 0.08, 2.4)
+      rounded(f, trimCol, 0, 3.44, -7.64, 16.68, 0.22, 0.56)
+      // Smooth beveled sandstone entrance threshold step + rounded overhanging canopy
+      rounded(f, 0xd8cdb8, 0, 0.24, 8.2, 5.2, 0.22, 1.35)
+      rounded(f, cream, 0, 3.36, 8.05, 7.2, 0.36, 2.65)
+      rounded(f, 0x1e364a, 0, 3.18, 8.05, 6.8, 0.1, 2.4)
       // 100% Solid Building Wall Physics Colliders (matches full exterior wall + corner buttresses + lift shaft!)
       world.createCollider(
         R.ColliderDesc.cuboid(8.36, 6, 7.98).setTranslation(x, 4, z),
@@ -2176,18 +2523,7 @@ export async function init() {
       }
     }
 
-    for (let j of [-1, 1])
-      world.createCollider(
-        R.ColliderDesc.cuboid(0.75, 2, 0.75).setTranslation(
-          x + 10.6 * j,
-          2,
-          z + 10,
-        ),
-      )
-    if (i < shops.length)
-      world.createCollider(
-        R.ColliderDesc.cuboid(1.8, 1.1, 1.05).setTranslation(x + 6, 1, z + 9),
-      )
+    // (Tree planter & shop colliders are created cleanly alongside their aligned visual meshes below!)
 
     if (d) {
       let items = [
@@ -2269,10 +2605,10 @@ export async function init() {
             ? 0x1d5f69
             : 0xc95a22
         : 0x1d6682
-      // Detailed Kolkata roadside restaurant / café kiosk with warm counter, glass showcase & seating!
-      box(detail, 0xf2e4cc, 6, 1.58, 8.2, 4.1, 2.85, 0.36)
-      box(detail, c, 6, 0.88, 9.0, 4.0, 1.4, 1.75)
-      box(detail, 0xf5e3c4, 6, 1.56, 9.85, 4.15, 0.14, 0.62)
+      // Detailed Kolkata roadside restaurant / café kiosk with rounded beveled counter, glass showcase & seating!
+      rounded(detail, 0xf2e4cc, 6, 1.58, 8.2, 4.1, 2.85, 0.38)
+      rounded(detail, c, 6, 0.88, 9.0, 4.0, 1.4, 1.75)
+      rounded(detail, 0xf5e3c4, 6, 1.56, 9.85, 4.15, 0.16, 0.64)
       // Translucent glass food showcase with glowing display trays, brass biryani handis & tea kettle
       if (isFood) {
         foodShops.push({ i, name: shops[i], x: x + 6, z: z + 10.5, tx: x, tz: z })
@@ -2363,21 +2699,16 @@ export async function init() {
     }
 
     for (let j of [-1, 1]) {
-      buildTree(f, detail, 10.6 * j, 10, i + (j > 0 ? 1 : 0))
-      // Solid tree planter collider so nobody walks through tree trunks!
+      buildTree(f, detail, 9.6 * j, 9.5, i + (j > 0 ? 1 : 0))
+      // Solid tree planter collider aligned with rounded sidewalk inset!
       world.createCollider(
-        R.ColliderDesc.cuboid(0.95, 1.8, 0.95).setTranslation(x + 10.6 * j, 1.8, z + 10),
+        R.ColliderDesc.cuboid(0.95, 1.8, 0.95).setTranslation(x + 9.6 * j, 1.8, z + 9.5),
       )
     }
 
-    // Vintage Kolkata cast-iron double-lantern streetlamp
-    cyl(f, 0x16242b, -8, 2.65, 11.7, 0.14, 5.3, 0.14)
-    cyl(f, 0x1e323c, -8, 0.55, 11.7, 0.3, 1.1, 0.3)
-    box(f, 0x16242b, -8, 5.15, 11.7, 1.05, 0.08, 0.08)
-    for (let arm of [-0.46, 0.46]) {
-      ball(f, 0xffe09a, -8 + arm, 5.32, 11.7, 0.38, 0.44, 0.38)
-    }
-    glow(detail, -8, 5.32, 11.7, 5.2, 0xffbc54)
+    // Ornate Heritage Kolkata Cast-Iron Double-Gooseneck Streetlamps along both avenues
+    buildStreetLamp(f, detail, -7.8, 11.45)
+    buildStreetLamp(f, detail, 11.45, -7.8)
 
     if (d) gates[i].forEach((m) => detail.remove(m))
     batch(detail, false)
@@ -2416,22 +2747,22 @@ export async function init() {
     let [type, brandKey] = kolkataFleet[i % kolkataFleet.length]
     let m = car(city, type, brandKey)
     if (i === 0) {
-      // Iconic Kolkata Yellow Taxi stand right along College Street curb
-      m.position.set(-5.2, 0, 14.2)
+      // Iconic Kolkata Yellow Taxi stand parked cleanly alongside College Street curb (zero curb overlap & clear of driving lane!)
+      m.position.set(-5.2, 0, 13.72)
       m.rotation.y = Math.PI / 2
       m.userData.axis = 'x'
       m.userData.dir = 1
       m.userData.stand = true
     } else if (i === 1) {
-      // Iconic bright yellow-black Rapido Bike Taxi stand right beside the curb
-      m.position.set(3.8, 0, 14.1)
+      // Iconic bright yellow-black Rapido Bike Taxi stand tucked cleanly along curb
+      m.position.set(3.8, 0, 13.52)
       m.rotation.y = -Math.PI / 2
       m.userData.axis = 'x'
       m.userData.dir = -1
       m.userData.stand = true
     } else if (i === 2) {
-      // Live Uber cab cruising down College Street
-      m.position.set(-14, 0, 20.2)
+      // Live Uber cab cruising smoothly down College Street
+      m.position.set(-16, 0, 20.2)
       m.userData.axis = 'x'
       m.userData.dir = 1
     } else if (i < 28) {
@@ -2930,10 +3261,18 @@ export function animateEnvironment(now, inside) {
     b.tip.visible = Math.sin(now * 3.1 + b.offset) > 0.25
   }
   for (let s of trafficSignalLights) {
-    const cycle = (now * 0.18 + s.phaseOffset) % 3
-    s.lamp.material.color.setHex(
-      cycle < 1.6 ? 0x2cff82 : cycle < 2.1 ? 0xffc832 : 0xff3b30,
-    )
+    const st = getSignalState(now, s.ix, s.iz)
+    const paintHead = (h: any, col: SignalColor) => {
+      h.red.material.color.setHex(col === 'red' ? 0xff2b2b : 0x2c0d0d)
+      h.amber.material.color.setHex(col === 'amber' ? 0xffb824 : 0x2e2209)
+      h.green.material.color.setHex(col === 'green' ? 0x1eff82 : 0x0b2c1a)
+      h.halo.position.y = col === 'red' ? 0.35 : col === 'amber' ? 0.0 : -0.35
+      h.halo.material.color.setHex(
+        col === 'red' ? 0xff2b2b : col === 'amber' ? 0xffb824 : 0x1eff82,
+      )
+    }
+    for (const h of s.ewHeads) paintHead(h, st.ew)
+    for (const h of s.nsHeads) paintHead(h, st.ns)
   }
   for (let fj of fountainJets) {
     fj.jet.scale.y = 0.85 + Math.sin(now * 5.2 + fj.offset) * 0.22

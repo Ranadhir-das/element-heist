@@ -1431,10 +1431,98 @@ input {user-select:text;-webkit-user-select:text}
   color: #ff7a7a;
   background: rgba(38, 10, 18, 0.92);
 }
+/* ---- Live Kolkata Traffic Signal Compliance HUD ---- */
+.signal-hud {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 13px;
+  border-radius: 99px;
+  background: rgba(9, 19, 30, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(110, 165, 195, 0.42);
+  box-shadow: 0 8px 24px rgba(0, 10, 22, 0.45);
+  font: 800 11px monospace;
+  letter-spacing: 0.7px;
+  pointer-events: none;
+  z-index: 10;
+  white-space: nowrap;
+}
+.signal-hud.sig-below-wanted {
+  top: 122px;
+}
+.signal-hud.sig-red {
+  border-color: rgba(255, 72, 72, 0.78);
+  color: #ff8585;
+}
+.signal-hud.sig-amber {
+  border-color: rgba(255, 194, 58, 0.78);
+  color: #ffd872;
+}
+.signal-hud.sig-green {
+  border-color: rgba(58, 240, 148, 0.72);
+  color: #72ffb8;
+}
+.sig-lights {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 99px;
+  background: #070e15;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.sig-bulb {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0.24;
+  transition: opacity 0.18s ease, box-shadow 0.18s ease;
+}
+.sig-bulb.red {
+  background: #ff3b30;
+}
+.sig-bulb.amber {
+  background: #ffb824;
+}
+.sig-bulb.green {
+  background: #22f285;
+}
+.sig-bulb.on {
+  opacity: 1;
+}
+.sig-bulb.red.on {
+  box-shadow: 0 0 8px #ff3b30;
+}
+.sig-bulb.amber.on {
+  box-shadow: 0 0 8px #ffb824;
+}
+.sig-bulb.green.on {
+  box-shadow: 0 0 8px #22f285;
+}
+.sig-meta {
+  color: #bcd3e3;
+  font-weight: 700;
+}
 @media (max-width: 760px), (max-height: 510px) {
   .wanted-banner {
     top: 50px;
     min-width: 215px;
     padding: 6px 10px 7px;
+  }
+  .signal-hud {
+    top: 50px;
+    padding: 5px 10px;
+    gap: 7px;
+    font-size: 10px;
+  }
+  .signal-hud.sig-below-wanted {
+    top: 102px;
   }
 }
